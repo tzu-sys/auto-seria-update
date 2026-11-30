@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
-  "updated_at": "2026-11-26",
-  "changelog": "Tối ưu độ trễ phím ESC (chờ 2s + 1s) khi mở Menu thoát ải, chống bấm hụt bánh răng",
+  "version": "1.0.5",
+  "updated_at": "2026-11-30",
+  "changelog": "Thêm tính năng tự động đi Cõi Hư Không (Khe Nứt) ghép 4 Bot, lọc người chơi, tích hợp cấu hình 12 nhân vật và tối ưu giao diện",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

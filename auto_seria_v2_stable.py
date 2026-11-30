@@ -97,6 +97,13 @@ COORDS = {
     "btn_nhan_doi_qua_nguc": (761, 740),   # Nút Nhận Đôi Quà Ngục Tối
     "btn_khieu_chien_nhom": (963, 739),    # Nút Khiêu Chiến Nhóm Ngục Tối
 
+    # --- Cõi Hư Không (Khe Nứt) ---
+    "tab_coi_hu_khong": (147, 364),        # Tab Cõi Hư Không bên trái
+    "card_khe_nut": (802, 299),            # Thẻ Khe Nứt
+    "btn_lap_doi_khe": (911, 697),         # Nút Lập Đội Khe Nứt
+    "btn_ghep_cap_nhanh_khe": (826, 674),  # Nút Ghép Cặp Nhanh Khe Nứt
+    "btn_chuan_bi_khe": (892, 621),        # Nút Chuẩn Bị Khe Nứt
+
     # --- Trong Ải & Thoát Về Sảnh ---
     "tap_dong_qua": (683, 720),            # Vùng tap an toàn gần đáy để tắt bảng quà/Rank S
 
@@ -496,6 +503,38 @@ class SeriaEngineV2:
     def move_forward(self, seconds=1.5):
         self.move_forward_continuous(seconds=seconds)
 
+    def activate_hoverboard(self, hold_seconds=3.0):
+        """Giữ phím Shift trong `hold_seconds` giây để triệu hồi / khởi động ván bay."""
+        self.check_hotkeys()
+        self.force_foreground()
+        self.log(f"-> Khởi động ván bay: Giữ phím [Shift] {hold_seconds:.1f}s...")
+        pydirectinput.keyDown("shift")
+        try:
+            start_t = time.time()
+            while time.time() - start_t < hold_seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            pydirectinput.keyUp("shift")
+        time.sleep(0.5)
+
+    def fly_forward_hoverboard(self, seconds=4.0):
+        """Giữ W và dấu cách (Space) liên tục để ván bay lướt trên không trong `seconds` giây."""
+        self.check_hotkeys()
+        self.force_foreground()
+        self.log(f"-> Ván bay: Giữ [W + Space] bay liên tục trên không trong {seconds:.1f}s...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("space")
+        try:
+            start_t = time.time()
+            while time.time() - start_t < seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            pydirectinput.keyUp("space")
+            pydirectinput.keyUp("w")
+        time.sleep(0.3)
+
     def find_arrow_portal(self, screen=None):
         """
         Dò tìm Mũi Tên Chỉ Xuống (2 mũi tên hoặc 3 mũi tên) / Trụ sáng Ô Xanh mở ải.
@@ -542,8 +581,8 @@ class SeriaEngineV2:
         return False, 0, 0, best_score
 
     def release_movement_keys(self):
-        """Nhả toàn bộ phím di chuyển W, A, S, D."""
-        for k in ['w', 'a', 's', 'd']:
+        """Nhả toàn bộ phím di chuyển W, A, S, D, Space, Shift."""
+        for k in ['w', 'a', 's', 'd', 'space', 'shift']:
             try:
                 pydirectinput.keyUp(k)
             except Exception:
@@ -975,7 +1014,7 @@ class SeriaEngineV2:
         self.click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], delay=2.8, move_wait=0.28, label="Xác nhận Chuẩn Bị")
         return True
 
-    def _matchmake_stage_with_reset(self, stage_name, open_team_fn, max_cycles=4, max_declines=3):
+    def _matchmake_stage_with_reset(self, stage_name, open_team_fn, match_btn="btn_ghep_cap_nhanh", max_cycles=4, max_declines=3):
         """
         Ghép cặp Bot 4 người với cơ chế ẩn chống văng:
         - Trong mỗi lượt vào ải, thử ghép tối đa `max_declines` (3) lần.
@@ -993,7 +1032,7 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 if attempt > 1:
                     self.log(f"-> [Ghép lại lần {attempt}/{max_declines}] Bấm [Ghép Cặp Nhanh]...")
-                self.click_coord("btn_ghep_cap_nhanh", delay=1.2, move_wait=0.28)
+                self.click_coord(match_btn, delay=1.2, move_wait=0.28)
 
                 if self.handle_ready_after_matchmaking():
                     return True
@@ -1022,6 +1061,448 @@ class SeriaEngineV2:
         self.click_coord("tab_tham_hiem", delay=1.7, move_wait=0.28)
         self.click_coord("btn_nhan_doi_qua_nguc", delay=1.5, move_wait=0.28)
         self.click_coord("btn_khieu_chien_nhom", delay=2.0, move_wait=0.32)
+
+    def open_coi_hu_khong_team(self):
+        """Mở sảnh lập đội Cõi Hư Không (Khe Nứt)."""
+        self.log("-> Bấm Menu Chiến Đấu ở sảnh...")
+        self.click_coord("btn_menu_chien_dau", delay=1.8, move_wait=0.30)
+        self.log("-> Bấm Khiêu Chiến...")
+        self.click_coord("btn_khieu_chien", delay=1.7, move_wait=0.28)
+        self.log("-> Chọn Tab Cõi Hư Không (147, 364)...")
+        self.click_coord("tab_coi_hu_khong", delay=1.6, move_wait=0.28)
+        self.log("-> Chọn Thẻ Khe Nứt (802, 299)...")
+        self.click_coord("card_khe_nut", delay=1.6, move_wait=0.28)
+        self.log("-> Bấm Lập Đội Khe Nứt (911, 697)...")
+        self.click_coord("btn_lap_doi_khe", delay=2.0, move_wait=0.32)
+
+    def matchmake_coi_hu_khong(self):
+        """
+        Ghép cặp lọc Bot 4 người vào Khe Nứt với cơ chế chống văng (giống Chinh Phạt & Ngục Tối).
+        """
+        return self._matchmake_stage_with_reset("Cõi Hư Không", self.open_coi_hu_khong_team, match_btn="btn_ghep_cap_nhanh_khe")
+
+    def run_enter_coi_hu_khong(self):
+        """Quy trình thử nghiệm: Mở sảnh và chuẩn bị vào ải Cõi Hư Không (có lọc người)."""
+        self.log("\n=== [QUY TRÌNH VÀO ẢI CÕI HƯ KHÔNG (KHE NỨT): GHÉP LỌC BOT 4 NGƯỜI] ===")
+        return self.matchmake_coi_hu_khong()
+
+    def run_coi_hu_khong_stage1(self):
+        """
+        Giai đoạn 1 Cõi Hư Không:
+        - Khởi động ván bay (giữ Shift 3s)
+        - Giữ W + Space bay trên không 4s qua các bậc lơ lửng đầu tiên
+        - Dừng chờ khoảng 10s
+        """
+        self.log("\n=== [CÕI HƯ KHÔNG: BẬT VÁN & BAY QUA CÁC BẬC ĐẦU TIÊN] ===")
+        self.activate_hoverboard(hold_seconds=3.0)
+        self.fly_forward_hoverboard(seconds=4.0)
+
+        self.log("-> Đã qua các bậc lơ lửng đầu tiên: Dừng nghỉ khoảng 10s...")
+        wait_start = time.time()
+        while time.time() - wait_start < 10.0:
+            self.check_hotkeys()
+            time.sleep(0.5)
+
+        self.log("[OK] Hoàn thành vượt bậc lơ lửng đầu tiên!")
+        return True
+
+    def fly_straight_high_to_jalm(self, seconds=7.0):
+        """
+        Combo bật ván bay rồi phi thẳng 1 mạch tới Jalm:
+        1. Giữ Shift 3.0s (bật ván)
+        2. Bấm Space bay lên (0.8s)
+        3. Giữ W + Space phi thẳng 1 mạch trong `seconds` giây tới Jalm
+        """
+        self.check_hotkeys()
+        self.force_foreground()
+
+        self.log("-> Giữ phím [Shift] 3.0s khởi động ván bay...")
+        self.activate_hoverboard(hold_seconds=3.0)
+
+        self.log("-> Bấm [Space] để ván bay bổng lên cao...")
+        pydirectinput.keyDown("space")
+        time.sleep(0.8)
+        pydirectinput.keyUp("space")
+        time.sleep(0.2)
+
+        self.log(f"-> Giữ [W + Space] bay thẳng 1 mạch trên cao trong {seconds:.1f}s tới Bóng Của Jalm...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("space")
+        try:
+            t0 = time.time()
+            while time.time() - t0 < seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.3)
+
+    def fly_from_jalm_to_platform2(
+        self,
+        curve_wa_seconds=2.0,
+        v_pause_seconds=2.0,
+        sprint_to_mob_seconds=5.5,
+        steer_d_seconds=0.8,
+        wait_mob_seconds=7.5,
+        left_a_seconds=0.5,
+        left_wait_after_seconds=10.0,
+        v_wait_seconds=2.0,
+        fly_straight_seconds=10.0,
+        fly_steer_a_seconds=1.0
+    ):
+        """
+        Quy trình chuẩn từ Jalm vào thẳng khu vực Boss 1:
+        1. Tại Jalm: Giữ W + A trong 2.0s để bo cua trái, sau đó dừng di chuyển
+        2. Bấm phím V và đợi 2.0s căn chỉnh camera trước khi chạy
+        3. Giữ W + Shift chạy nhanh vào bãi quái, kết hợp nhấp nhẹ phím D để bo góc phải
+        4. Tới bãi quái: Dừng lại đợi 7.5s cho Bot clear quái
+        5. Đợi thêm 2.0s -> Bấm Space -> Nhấp giữ phím A sang trái 0.5s -> Thả phím rồi đợi 10.0s
+        6. Bấm phím V căn chỉnh góc nhìn vào cửa Boss & đợi thêm 2.0s
+        7. Dùng phím Space 1 lần (0.8s) lấy độ cao cất cánh
+        8. Giữ phím W đi thẳng khoảng 10.0s, tại giây thứ 3.0 nhấp phím A (1.0s) rồi tiếp tục vào Boss 1
+        """
+        self.check_hotkeys()
+        self.force_foreground()
+
+        # 1. Sau khi đến Jalm: giữ W + A trong 2s để bo cua trái
+        self.log("-> [Tại Jalm] Giữ [W + A] 2.0s để bẻ lái sang trái ôm theo lòng đường cong...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("a")
+        try:
+            t0 = time.time()
+            while time.time() - t0 < curve_wa_seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.1)
+
+        # 2. Bấm phím V và đợi 2.0s căn chỉnh hướng nhìn trước khi bắt đầu chạy
+        self.log(f"-> Bấm phím [V] căn chỉnh hướng nhìn & đợi {v_pause_seconds:.1f}s trước khi chạy...")
+        self.press_key('v', hold=0.18, delay=v_pause_seconds)
+
+        # 3. Giữ W + Shift để chạy nhanh vào bãi quái, kết hợp nút D nhẹ để bo góc phải
+        self.log(f"-> Bắt đầu chạy: Giữ [W + Shift] ({sprint_to_mob_seconds:.1f}s), kết hợp [D] nhẹ bo góc phải...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("shift")
+        try:
+            t0 = time.time()
+            steered_d = False
+            while time.time() - t0 < sprint_to_mob_seconds:
+                self.check_hotkeys()
+                elapsed = time.time() - t0
+                # Sau khoảng 2.0s chạy thẳng, chèn giữ nhẹ D trong steer_d_seconds để bo góc phải
+                if 2.0 <= elapsed < (2.0 + steer_d_seconds) and not steered_d:
+                    pydirectinput.keyDown("d")
+                    steered_d = True
+                elif elapsed >= (2.0 + steer_d_seconds) and steered_d:
+                    pydirectinput.keyUp("d")
+                    steered_d = False
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.2)
+
+        # 4. Khi đã tới bãi quái: Dừng lại đợi 7.5s cho Bot clear quái
+        self.log(f"-> Đã tới bãi quái: Dừng lại đợi {wait_mob_seconds:.1f}s cho Bot dọn quái & ổn định...")
+        t_wait = time.time()
+        while time.time() - t_wait < wait_mob_seconds:
+            self.check_hotkeys()
+            time.sleep(0.5)
+
+        # 5. Đợi 2s -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 4.0s
+        self.log("-> Đợi thêm 2.0s ổn định vị trí...")
+        time.sleep(2.0)
+        self.log("-> Bấm phím [Space]...")
+        self.press_key('space', hold=0.2, delay=0.1)
+        self.log(f"-> Nhấp giữ phím [A] sang trái khoảng {left_a_seconds:.1f}s...")
+        pydirectinput.keyDown("a")
+        time.sleep(left_a_seconds)
+        pydirectinput.keyUp("a")
+        self.log(f"-> Đã thả phím [A]: Đợi {left_wait_after_seconds:.1f}s trước khi căn góc nhìn...")
+        t_wait_a = time.time()
+        while time.time() - t_wait_a < left_wait_after_seconds:
+            self.check_hotkeys()
+            time.sleep(0.2)
+
+        # 6. Bấm phím V và đợi thêm 2.0s cho camera quay thẳng vào cửa Boss
+        self.log(f"-> Bấm phím [V] quay vào cửa Boss & đợi thêm {v_wait_seconds:.1f}s...")
+        self.press_key('v', hold=0.18, delay=v_wait_seconds)
+
+        # 7. Dùng Space 1 lần để ván bay bổng lên cao (bỏ Shift 3s)
+        self.log("-> Dùng [Space] 1 lần (0.8s) để ván bay bổng lên cao...")
+        pydirectinput.keyDown("space")
+        time.sleep(0.8)
+        pydirectinput.keyUp("space")
+        time.sleep(0.2)
+
+        # 8. Giữ W bay thẳng khoảng 10s vào thẳng khu vực Boss 1, tại giây thứ 3 nhấp nhẹ A (1s)
+        self.log(f"-> Giữ phím [W] bay thẳng ({fly_straight_seconds:.1f}s), tại giây thứ 3.0 nhấp [A] ({fly_steer_a_seconds:.1f}s) rồi tiếp tục vào Boss 1...")
+        pydirectinput.keyDown("w")
+        try:
+            t0 = time.time()
+            steered_a = False
+            while time.time() - t0 < fly_straight_seconds:
+                self.check_hotkeys()
+                elapsed = time.time() - t0
+                if 3.0 <= elapsed < (3.0 + fly_steer_a_seconds) and not steered_a:
+                    pydirectinput.keyDown("a")
+                    steered_a = True
+                elif elapsed >= (3.0 + fly_steer_a_seconds) and steered_a:
+                    pydirectinput.keyUp("a")
+                    steered_a = False
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.3)
+
+        self.log("[OK] Đã hoàn thành bay thẳng vào khu vực Boss 1 (kèm nhấp A ở giây thứ 3)!")
+        return True
+
+    def run_coi_hu_khong_to_cau_be(self):
+        """
+        Đi 1 mạch từ xuất phát qua Jalm vào thẳng khe Boss:
+        1. Bật ván bay: Shift 3s
+        2. Bay qua bậc lơ lửng 1: W + Space 4s
+        3. Dừng nghỉ 5s chờ bot clear quái 1
+        4. Bật ván (Shift 3s) -> Bấm Space bay lên -> Phi thẳng 1 mạch 7s tới Jalm
+        5. Tại Jalm: Giữ W+A 2s ôm cua trái -> Bấm V -> Đi bộ 6s -> Lách D 1s -> Bấm V -> Giữ W + Shift 2 lần vào bãi quái -> Đợi 6s -> Bấm V quay cửa Boss -> Bật ván (Shift 3s) + Space -> Giữ W bay thẳng 10s vào khu vực Boss 1
+        """
+        self.log("\n=== [CÕI HƯ KHÔNG: CHẠY HOÀN CHỈNH TỚI KHU VỰC BOSS 1] ===")
+        # Chặng 1: Xuất phát qua bục 1
+        self.activate_hoverboard(hold_seconds=3.0)
+        self.fly_forward_hoverboard(seconds=4.0)
+
+        # Bấm Shift 1 cái ngắt ván trước khi đợi 5s
+        self.log("-> Bấm Shift 1 cái ngắt ván...")
+        self.press_key('shift', hold=0.1, delay=0.3)
+
+        # Dừng nghỉ 5s chờ bot clear quái 1
+        self.log("-> Đã qua bậc lơ lửng đầu tiên: Dừng nghỉ 5.0s cho Bot clear sạch quái...")
+        wait_start = time.time()
+        while time.time() - wait_start < 5.0:
+            self.check_hotkeys()
+            time.sleep(0.5)
+
+        # Chặng 2: Bật ván 1 lần + Space phi thẳng tới Jalm
+        self.fly_straight_high_to_jalm(seconds=7.0)
+
+        # Chặng 3: Tại Jalm: W+A 2s -> Bấm V đợi 2s -> Giữ W+Shift vào bãi quái kết hợp D nhẹ -> Đợi 7.5s -> Đợi 2s + Space -> Nhấp A 0.5s -> Thả phím đợi 10s -> Bấm V đợi 2s -> Space 0.8s -> Giữ W 10s (giây 3 nhấp A 1s) vào Boss 1
+        self.fly_from_jalm_to_platform2(
+            curve_wa_seconds=2.0,
+            v_pause_seconds=2.0,
+            sprint_to_mob_seconds=5.5,
+            steer_d_seconds=0.8,
+            wait_mob_seconds=7.5,
+            left_a_seconds=0.5,
+            left_wait_after_seconds=10.0,
+            v_wait_seconds=2.0,
+            fly_straight_seconds=10.0,
+            fly_steer_a_seconds=1.0
+        )
+
+        self.log("[OK] Đã hoàn thành toàn bộ lộ trình Cõi Hư Không vào khu vực Boss 1!")
+        return True
+
+    # --------------------------------------------------------------------------
+    # ĐI ẢI CÕI HƯ KHÔNG (QUY TRÌNH ĐẦY ĐỦ GHÉP VỚI BOT 4 NGƯỜI)
+    # --------------------------------------------------------------------------
+    def run_coi_hu_khong_once(self):
+        """
+        Quy trình đầy đủ đi 1 ải Cõi Hư Không (Khe Nứt) ghép với Bot 4 người:
+        1. Mở sảnh và ghép cặp lọc Bot 4 người (cơ chế chống văng giống Chinh Phạt & Ngục Tối)
+        2. Chờ load vào ải (6.0s) & bấm P bỏ qua cutscene mở màn
+        3. Thực hiện toàn bộ lộ trình ván bay tới sảnh Boss 1 (Bước 1 -> Bước 8)
+        4. Chờ Bot hạ Boss 1 (7.0s)
+        5. Thực hiện toàn bộ lộ trình di chuyển sang Boss 2 (Bước 10 -> Bước 15)
+        6. Chờ Bot hạ Boss 2 (tap W liên tục 25.0s), tap liên tục chuột gần dưới màn hình thoát ải
+        7. Chờ load màn hình về Màn Hình Chính & các bước ổn định sảnh
+        """
+        self.log("\n=== [ĐI ẢI CÕI HƯ KHÔNG (KHE NỨT): GHÉP VỚI BOT 4 NGƯỜI] ===")
+        if not self._matchmake_stage_with_reset("Cõi Hư Không", self.open_coi_hu_khong_team, match_btn="btn_ghep_cap_nhanh_khe"):
+            return False
+
+        self.log("-> Đang load vào ải Cõi Hư Không (chờ 6.0s & bấm P skip cutscene)...")
+        time.sleep(6.0)
+        for _ in range(8):
+            self.check_hotkeys()
+            self.press_key('p', hold=0.07, delay=0.15)
+
+        # Chạy toàn bộ lộ trình ván bay tới sảnh Boss 1
+        self.run_coi_hu_khong_to_cau_be()
+
+        # Sau khi tới sảnh Boss 1: Đợi 7.0s cho Bot dọn Boss 1
+        self.log("-> Đang trong khu vực Boss 1: Đợi 7.0s cho Bot đánh gục Boss 1...")
+        for _ in range(7):
+            self.check_hotkeys()
+            self.press_key('p', hold=0.05, delay=0.10)
+            time.sleep(0.9)
+
+        # Di chuyển từ Boss 1 sang Boss 2: Chạy 20s -> Đợi 3s -> D 1.5s -> Chạy 5s -> Đợi 10s -> Đi bộ vào giữa 2s -> Đợi 10s -> Đi thẳng W 1.5s
+        self.move_from_boss1_to_boss2(
+            sprint_seconds=20.0,
+            wait_before_turn_seconds=3.0,
+            turn_d_seconds=1.5,
+            sprint_extra_seconds=5.0,
+            wait_after_sprint_seconds=10.0,
+            walk_to_center_seconds=2.0,
+            wait_final_seconds=10.0,
+            walk_final_seconds=1.5
+        )
+
+        # Sau bước 15: Đợi 25s -> Tap liên tục dưới màn hình thoát ải -> Chờ load về Màn Hình Chính -> Ổn định sảnh
+        return self.finish_coi_hu_khong_boss2_and_exit(wait_boss2_seconds=25.0)
+
+    def move_from_boss1_to_boss2(
+        self,
+        sprint_seconds=20.0,
+        wait_before_turn_seconds=3.0,
+        turn_d_seconds=1.5,
+        sprint_extra_seconds=5.0,
+        wait_after_sprint_seconds=10.0,
+        walk_to_center_seconds=2.0,
+        wait_final_seconds=10.0,
+        walk_final_seconds=1.5
+    ):
+        """
+        Lộ trình sau khi xong Boss 1 sang Boss 2:
+        1. Giữ W + Shift chạy nhanh thẳng trong 20.0s
+        2. Dừng lại đợi 3.0s trước khi bẻ lái
+        3. Sử dụng phím D trong 1.5s để bẻ lái sang phải
+        4. Tiếp tục chạy nhanh thẳng bằng W + Shift thêm 5.0s
+        5. Dừng lại đợi 10.0s
+        6. Đi bộ thẳng (giữ W ~2.0s) vào giữa
+        7. Dừng lại đợi thêm 10.0s nữa
+        8. Đi thẳng bằng W thêm 1.5s nữa
+        """
+        self.check_hotkeys()
+        self.force_foreground()
+
+        # 1. Giữ W + Shift 20s chạy nhanh thẳng
+        self.log(f"-> [Sau Boss 1] Giữ [W + Shift] chạy nhanh thẳng ({sprint_seconds:.1f}s)...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("shift")
+        try:
+            t0 = time.time()
+            while time.time() - t0 < sprint_seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.1)
+
+        # 2. Đợi 3s trước khi bẻ lái
+        self.log(f"-> Dừng lại đợi {wait_before_turn_seconds:.1f}s trước khi bẻ lái...")
+        t_w3 = time.time()
+        while time.time() - t_w3 < wait_before_turn_seconds:
+            self.check_hotkeys()
+            time.sleep(0.2)
+
+        # 3. Sử dụng phím D khoảng 1.5s để bẻ lái sang phải
+        self.log(f"-> Sử dụng phím [D] ({turn_d_seconds:.1f}s) bẻ lái sang phải...")
+        pydirectinput.keyDown("d")
+        time.sleep(turn_d_seconds)
+        pydirectinput.keyUp("d")
+        time.sleep(0.1)
+
+        # 4. Tiếp tục đi thẳng bằng W + Shift chạy nhanh thêm 5s
+        self.log(f"-> Tiếp tục chạy nhanh [W + Shift] thẳng thêm {sprint_extra_seconds:.1f}s...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("shift")
+        try:
+            t1 = time.time()
+            while time.time() - t1 < sprint_extra_seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.1)
+
+        # 5. Sau khi chạy 5s: Dừng lại đợi 10s (đã bỏ bước đi lòng vòng)
+        self.log(f"-> Dừng lại đợi {wait_after_sprint_seconds:.1f}s...")
+        t_w10 = time.time()
+        while time.time() - t_w10 < wait_after_sprint_seconds:
+            self.check_hotkeys()
+            self.press_key('p', hold=0.05, delay=0.1)
+            time.sleep(0.9)
+
+        # 6. Bắt đầu đi bộ thẳng vào giữa (giữ W ~2.0s)
+        self.log(f"-> Bắt đầu đi bộ thẳng [W] vào giữa ({walk_to_center_seconds:.1f}s)...")
+        pydirectinput.keyDown("w")
+        try:
+            t_walk = time.time()
+            while time.time() - t_walk < walk_to_center_seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.1)
+
+        # 7. Đợi thêm 10s nữa
+        self.log(f"-> Đã vào giữa: Dừng lại đợi thêm {wait_final_seconds:.1f}s nữa...")
+        t_end = time.time()
+        while time.time() - t_end < wait_final_seconds:
+            self.check_hotkeys()
+            self.press_key('p', hold=0.05, delay=0.1)
+            time.sleep(0.9)
+
+        # 8. Bước 15: Sau khi đi bộ bằng W và đợi 10s -> Tiếp tục đi thẳng bằng W thêm 1.5s nữa
+        self.log(f"-> [Bước 15] Tiếp tục đi thẳng [W] thêm {walk_final_seconds:.1f}s nữa...")
+        pydirectinput.keyDown("w")
+        try:
+            t_wfinal = time.time()
+            while time.time() - t_wfinal < walk_final_seconds:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.2)
+
+        self.log("[OK] Đã hoàn thành toàn bộ lộ trình di chuyển sang Boss 2!")
+        return True
+
+    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=25.0):
+        """
+        Quy trình kết thúc sau bước 15:
+        1. Trong thời gian 25s: Tap phím W liên tục cho đến khi hết 25s (kèm bấm P)
+        2. Tap liên tục chuột vào gần dưới màn hình (683, 715) để thoát ải
+        3. Chờ load màn hình load ải sẽ đến Màn Hình Chính
+        4. Các bước chờ sảnh đợi ổn định như những ải khác (chờ 7s, click kích hoạt sảnh, quét tắt popup)
+        """
+        self.check_hotkeys()
+        self.force_foreground()
+
+        # 1. Trong thời gian 25s: Tap phím W liên tục đến khi hết 25s
+        self.log(f"-> [Sau Bước 15] Tap phím [W] liên tục trong {wait_boss2_seconds:.1f}s cho Bot diệt Boss 2...")
+        t0 = time.time()
+        try:
+            while time.time() - t0 < wait_boss2_seconds:
+                self.check_hotkeys()
+                pydirectinput.keyDown("w")
+                time.sleep(0.15)
+                pydirectinput.keyUp("w")
+                time.sleep(0.10)
+                # Bấm P mỗi vài giây bỏ qua cutscene
+                if int(time.time() - t0) % 2 == 0:
+                    self.press_key('p', hold=0.03, delay=0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.2)
+
+        # 2. Tap liên tục chuột vào gần dưới màn hình để thoát ải
+        self.log("-> Tap liên tục chuột vào gần dưới màn hình (683, 715) để thoát ải...")
+        self.spam_click(683, 715, count=30, interval=0.08, label="Spam thoát ải Khe Nứt")
+        time.sleep(1.0)
+
+        # 3. Chờ load màn hình load ải sẽ đến màn hình chính và các bước chờ sảnh đợi ổn định
+        self.log("-> Chờ load màn hình thoát ải về Màn Hình Chính (chờ 7.0s ổn định sảnh)...")
+        time.sleep(7.0)
+        self.force_foreground()
+        self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+        self.check_and_close_popups()
+
+        self.log("[OK] Đã hoàn thành toàn bộ ải Cõi Hư Không (Khe Nứt) và trở về Sảnh Chính an toàn!")
+        return True
 
     # --------------------------------------------------------------------------
     # ĐI ẢI CHINH PHẠT (QUY TRÌNH ĐẦY ĐỦ GHÉP VỚI BOT 4 NGƯỜI)
@@ -1660,18 +2141,29 @@ class SeriaEngineV2:
 # GIAO DIỆN ĐIỀU KHIỂN TINH GỌN (TKINTER GUI V2)
 # ==============================================================================
 class AutoSeriaV2App:
+    def get_app_version(self):
+        v_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.json")
+        if os.path.exists(v_path):
+            try:
+                with open(v_path, "r", encoding="utf-8") as f:
+                    return json.load(f).get("version", "1.0.3")
+            except Exception:
+                pass
+        return "1.0.3"
+
     def __init__(self, root):
         self.root = root
-        self.root.title("AutoCOA v1.0 - Tool Tự Động Crystal of Atlan")
+        self.app_version = self.get_app_version()
+        self.root.title(f"AutoCOA v{self.app_version} - Tool Tự Động Crystal of Atlan")
         # Giao diện hình chữ nhật đứng gọn gàng, tự đặt lệch phải nếu màn hình đủ rộng để không che game (0,0 -> 1366x768)
-        win_w, win_h = 580, 820
+        win_w, win_h = 620, 820
         try:
             scr_w = self.root.winfo_screenwidth()
             pos_x = 1376 if scr_w >= 1376 + win_w else max(0, scr_w - win_w - 10)
             self.root.geometry(f"{win_w}x{win_h}+{pos_x}+20")
         except Exception:
             self.root.geometry(f"{win_w}x{win_h}")
-        self.root.minsize(540, 720)
+        self.root.minsize(580, 720)
 
         self.engine = SeriaEngineV2(log_callback=self.append_log)
         self.worker_thread = None
@@ -1696,6 +2188,8 @@ class AutoSeriaV2App:
                 "cp_times": tk.IntVar(value=1),
                 "do_nt": tk.BooleanVar(value=True),
                 "nt_times": tk.IntVar(value=2),
+                "do_chk": tk.BooleanVar(value=True),
+                "chk_times": tk.IntVar(value=1),
                 "do_daily": tk.BooleanVar(value=True),
                 "do_ve_sap": tk.BooleanVar(value=False),
                 "do_ve_so": tk.BooleanVar(value=False),
@@ -1709,6 +2203,9 @@ class AutoSeriaV2App:
             "thu": tk.BooleanVar(value=True),
             "kho": tk.BooleanVar(value=True),
             "so_tay": tk.BooleanVar(value=True),
+            "ve_sap": tk.BooleanVar(value=True),
+            "ve_so": tk.BooleanVar(value=True),
+            "open_keys": tk.BooleanVar(value=True),
         }
 
         self.test_slot_var = tk.IntVar(value=2)
@@ -1717,6 +2214,7 @@ class AutoSeriaV2App:
         self.all_enabled_var = tk.BooleanVar(value=False)
         self.all_cp_var = tk.BooleanVar(value=True)
         self.all_nt_var = tk.BooleanVar(value=True)
+        self.all_chk_var = tk.BooleanVar(value=True)
         self.speed_mode_var = tk.StringVar(value="⚖ Chuẩn (1.0x)")
         self.all_daily_var = tk.BooleanVar(value=True)
         self.all_ve_sap_var = tk.BooleanVar(value=False)
@@ -1751,7 +2249,7 @@ class AutoSeriaV2App:
         header.pack(fill="x", side="top")
         tk.Label(
             header,
-            text="AUTOSERIA V2",
+            text=f"⚡ AUTOCOA (v{self.app_version})",
             font=("Segoe UI", 11, "bold"),
             fg="#38bdf8",
             bg="#1e293b",
@@ -1814,7 +2312,7 @@ class AutoSeriaV2App:
         hdr = ttk.Frame(slots_frame)
         hdr.pack(fill="x", padx=4, pady=(3, 1))
         col_specs = [
-            (0, 50), (1, 54), (2, 48), (3, 40), (4, 58), (5, 40), (6, 62), (7, 68), (8, 64), (9, 64)
+            (0, 50), (1, 55), (2, 45), (3, 38), (4, 52), (5, 38), (6, 48), (7, 38), (8, 85)
         ]
         for col_i, min_w in col_specs:
             hdr.columnconfigure(col_i, minsize=min_w)
@@ -1825,10 +2323,9 @@ class AutoSeriaV2App:
         ttk.Label(hdr, text="SL", font=("Segoe UI", 8, "bold")).grid(row=0, column=3, sticky="w", padx=2)
         ttk.Checkbutton(hdr, text="Ngục", variable=self.all_nt_var, command=self.toggle_all_nt, style="Header.TCheckbutton").grid(row=0, column=4, sticky="w", padx=2)
         ttk.Label(hdr, text="SL", font=("Segoe UI", 8, "bold")).grid(row=0, column=5, sticky="w", padx=2)
-        ttk.Checkbutton(hdr, text="Daily", variable=self.all_daily_var, command=self.toggle_all_daily, style="Header.TCheckbutton").grid(row=0, column=6, sticky="w", padx=2)
-        ttk.Checkbutton(hdr, text="Vé Sạp", variable=self.all_ve_sap_var, command=self.toggle_all_ve_sap, style="Header.TCheckbutton").grid(row=0, column=7, sticky="w", padx=2)
-        ttk.Checkbutton(hdr, text="Vé Số", variable=self.all_ve_so_var, command=self.toggle_all_ve_so, style="Header.TCheckbutton").grid(row=0, column=8, sticky="w", padx=2)
-        ttk.Checkbutton(hdr, text="Chìa", variable=self.all_open_keys_var, command=self.toggle_all_open_keys, style="Header.TCheckbutton").grid(row=0, column=9, sticky="w", padx=2)
+        ttk.Checkbutton(hdr, text="Cõi", variable=self.all_chk_var, command=self.toggle_all_chk, style="Header.TCheckbutton").grid(row=0, column=6, sticky="w", padx=2)
+        ttk.Label(hdr, text="SL", font=("Segoe UI", 8, "bold")).grid(row=0, column=7, sticky="w", padx=2)
+        ttk.Checkbutton(hdr, text="Daily (Tất cả)", variable=self.all_daily_var, command=self.toggle_all_daily, style="Header.TCheckbutton").grid(row=0, column=8, sticky="w", padx=2)
 
         canvas = tk.Canvas(slots_frame, height=210, highlightthickness=0)
         scrollbar = ttk.Scrollbar(slots_frame, orient="vertical", command=canvas.yview)
@@ -1853,12 +2350,11 @@ class AutoSeriaV2App:
             ttk.Spinbox(scrollable_frame, from_=0, to=10, textvariable=vars_s["cp_times"], width=3).grid(row=r_idx, column=3, sticky="w", padx=2, pady=2)
             ttk.Checkbutton(scrollable_frame, text="Ngục", variable=vars_s["do_nt"], command=self.sync_header_checks).grid(row=r_idx, column=4, sticky="w", padx=2, pady=2)
             ttk.Spinbox(scrollable_frame, from_=0, to=10, textvariable=vars_s["nt_times"], width=3).grid(row=r_idx, column=5, sticky="w", padx=2, pady=2)
-            ttk.Checkbutton(scrollable_frame, text="Daily", variable=vars_s["do_daily"], command=self.sync_header_checks).grid(row=r_idx, column=6, sticky="w", padx=2, pady=2)
-            ttk.Checkbutton(scrollable_frame, text="V.Sạp", variable=vars_s["do_ve_sap"], command=self.sync_header_checks).grid(row=r_idx, column=7, sticky="w", padx=2, pady=2)
-            ttk.Checkbutton(scrollable_frame, text="V.Số", variable=vars_s["do_ve_so"], command=self.sync_header_checks).grid(row=r_idx, column=8, sticky="w", padx=2, pady=2)
-            ttk.Checkbutton(scrollable_frame, text="Mở", variable=vars_s["do_open_keys"], command=self.sync_header_checks).grid(row=r_idx, column=9, sticky="w", padx=2, pady=2)
+            ttk.Checkbutton(scrollable_frame, text="Cõi", variable=vars_s["do_chk"], command=self.sync_header_checks).grid(row=r_idx, column=6, sticky="w", padx=2, pady=2)
+            ttk.Spinbox(scrollable_frame, from_=0, to=10, textvariable=vars_s["chk_times"], width=3).grid(row=r_idx, column=7, sticky="w", padx=2, pady=2)
+            ttk.Checkbutton(scrollable_frame, text="Daily", variable=vars_s["do_daily"], command=self.sync_header_checks).grid(row=r_idx, column=8, sticky="w", padx=2, pady=2)
 
-        # KHU VỰC THỬ NGHIỆM (CHIA 3 HÀNG GỌN TRONG KHUNG ĐỨNG)
+        # KHU VỰC THỬ NGHIỆM
         test_frame = ttk.LabelFrame(tab_main, text=" Khu vực thử nghiệm ")
         test_frame.pack(fill="x", padx=8, pady=4)
 
@@ -1867,23 +2363,13 @@ class AutoSeriaV2App:
         ttk.Label(test_row1, text="Slot test:", font=("Segoe UI", 8, "bold")).pack(side="left", padx=3)
         ttk.Spinbox(test_row1, from_=1, to=12, textvariable=self.test_slot_var, width=4).pack(side="left", padx=3)
         ttk.Button(test_row1, text="▶ Đổi NV (Thay Thế)", command=lambda: self.run_test_switch(is_direct=False)).pack(side="left", padx=4, fill="x", expand=True)
-        ttk.Button(test_row1, text="🎯 Bấm Trực Tiếp Ô Này", command=lambda: self.run_test_switch(is_direct=True)).pack(side="left", padx=4, fill="x", expand=True)
 
         test_row2 = ttk.Frame(test_frame)
         test_row2.pack(fill="x", padx=5, pady=3)
-        ttk.Button(test_row2, text="🚪 Thoát Ải (Giữ NV)", command=self.run_test_relogin).pack(side="left", padx=3, fill="x", expand=True)
-        ttk.Button(test_row2, text="▶ Test 1 Chinh Phạt", command=self.run_test_cp).pack(side="left", padx=3, fill="x", expand=True)
-        ttk.Button(test_row2, text="▶ Test 1 Ngục Tối", command=self.run_test_nt).pack(side="left", padx=3, fill="x", expand=True)
-
-        test_row3 = ttk.Frame(test_frame)
-        test_row3.pack(fill="x", padx=5, pady=3)
-        ttk.Button(test_row3, text="▶ Test Daily", command=self.run_test_daily).pack(side="left", padx=3, fill="x", expand=True)
-        ttk.Button(test_row3, text="🎟 Test Vé Sạp", command=self.run_test_ve_sap).pack(side="left", padx=3, fill="x", expand=True)
-        ttk.Button(test_row3, text="🗺 Test Vé Số", command=self.run_test_ve_mat).pack(side="left", padx=3, fill="x", expand=True)
-
-        test_row4 = ttk.Frame(test_frame)
-        test_row4.pack(fill="x", padx=4, pady=(2, 3))
-        ttk.Button(test_row4, text="🧭 TEST CHẠY VÀO Ô XANH (MỞ ẢI)", command=self.run_test_navigate_green_zone).pack(side="left", padx=3, fill="x", expand=True)
+        ttk.Button(test_row2, text="▶ Test 1 Khe Nứt", command=self.run_test_chk).pack(side="left", padx=2, fill="x", expand=True)
+        ttk.Button(test_row2, text="▶ Test 1 Chinh Phạt", command=self.run_test_cp).pack(side="left", padx=2, fill="x", expand=True)
+        ttk.Button(test_row2, text="▶ Test 1 Ngục Tối", command=self.run_test_nt).pack(side="left", padx=2, fill="x", expand=True)
+        ttk.Button(test_row2, text="▶ Test Daily", command=self.run_test_daily).pack(side="left", padx=2, fill="x", expand=True)
 
         # THANH NÚT CHẠY CHÍNH
         ctrl_bar = ttk.Frame(tab_main)
@@ -1925,23 +2411,26 @@ class AutoSeriaV2App:
         )
         btn_stop.pack(side="right", padx=3, fill="x", expand=True)
 
-        # TAB 2: TÙY CHỌN DAILY
-        daily_card = ttk.LabelFrame(tab_daily, text=" Các mục Daily cần thực hiện (Đã bỏ tách đồ) ")
+        # TAB 2: TÙY CHỌN DAILY (ĐÃ TÍCH HỢP VÉ SẠP, VÉ SỐ & MỞ CHÌA)
+        daily_card = ttk.LabelFrame(tab_daily, text=" Các mục Daily cần thực hiện (Đã tích hợp Vé Sạp, Vé Số & Mở Chìa) ")
         daily_card.pack(fill="both", expand=True, padx=10, pady=10)
 
-        ttk.Checkbutton(daily_card, text="1. Nhận Phúc Lợi Ngày (Cửa Hàng -> Gói Tuần -> Phúc Lợi)", variable=self.daily_opts["phuc_loi"]).pack(anchor="w", padx=14, pady=7)
-        ttk.Checkbutton(daily_card, text="2. Dùng Pin Thể Lực (Icon Pin -> Dùng)", variable=self.daily_opts["pin"]).pack(anchor="w", padx=14, pady=7)
-        ttk.Checkbutton(daily_card, text="3. Điểm danh Hạm Đội (Menu -> Hạm Đội -> Điểm Danh)", variable=self.daily_opts["ham_doi"]).pack(anchor="w", padx=14, pady=7)
-        ttk.Checkbutton(daily_card, text="4. Nhận Hòm Thư Toàn Bộ (Menu -> Hòm Thư)", variable=self.daily_opts["thu"]).pack(anchor="w", padx=14, pady=7)
-        ttk.Checkbutton(daily_card, text="5. Kho (Nạp Vàng & Gộp Đồ -> Phím B thoát)", variable=self.daily_opts["kho"]).pack(anchor="w", padx=14, pady=7)
-        ttk.Checkbutton(daily_card, text="6. Nhận Quà Sổ Tay (Mốc 20, 60, 80 -> Tắt sổ)", variable=self.daily_opts["so_tay"]).pack(anchor="w", padx=14, pady=7)
+        ttk.Checkbutton(daily_card, text="1. Nhận Phúc Lợi Ngày (Cửa Hàng -> Gói Tuần -> Phúc Lợi)", variable=self.daily_opts["phuc_loi"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="2. Dùng Pin Thể Lực (Icon Pin -> Dùng)", variable=self.daily_opts["pin"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="3. Điểm danh Hạm Đội (Menu -> Hạm Đội -> Điểm Danh)", variable=self.daily_opts["ham_doi"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="4. Nhận Hòm Thư Toàn Bộ (Menu -> Hòm Thư)", variable=self.daily_opts["thu"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="5. Kho (Nạp Vàng & Gộp Đồ -> Phím B thoát)", variable=self.daily_opts["kho"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="6. Nhận Quà Sổ Tay (Mốc 20, 60, 80 -> Tắt sổ)", variable=self.daily_opts["so_tay"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="7. Dùng Vé Sạp Bất Ngờ (Túi Đồ -> Chọn bài -> Chia sẻ)", variable=self.daily_opts["ve_sap"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="8. Dùng Vé Số (Vé Mật Thất Lạc 5 vé)", variable=self.daily_opts["ve_so"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="9. Mở Hộp Đổi 8 Chìa Khóa Raid (Túi Đồ -> Mở nhiều -> Đổi chìa)", variable=self.daily_opts["open_keys"]).pack(anchor="w", padx=14, pady=6)
 
         tk.Label(
             daily_card,
-            text="[Ghi chú]: Tính năng Tách Đồ đã được gỡ bỏ 100%.",
+            text="[Ghi chú]: Khi bật cột 'Daily' ở Tab 1, tool sẽ tự động chạy toàn bộ các mục được tích ở trên.",
             fg="#16a34a",
             font=("Segoe UI", 9, "italic"),
-        ).pack(anchor="w", padx=14, pady=12)
+        ).pack(anchor="w", padx=14, pady=10)
 
         # TAB 3: HỘP TINH THỂ & CHÌA KHÓA RAID (CẤU HÌNH TỪNG NHÂN VẬT 1..12)
         top_box_frame = ttk.LabelFrame(tab_box, text=" Điều khiển tác vụ Hộp & Chìa ")
@@ -2095,6 +2584,8 @@ class AutoSeriaV2App:
                 "cp_times": self._safe_int(self.slot_vars[s]["cp_times"], 1),
                 "do_nt": self.slot_vars[s]["do_nt"].get(),
                 "nt_times": self._safe_int(self.slot_vars[s]["nt_times"], 2),
+                "do_chk": self.slot_vars[s]["do_chk"].get(),
+                "chk_times": self._safe_int(self.slot_vars[s]["chk_times"], 1),
                 "do_daily": self.slot_vars[s]["do_daily"].get(),
                 "do_ve_sap": self.slot_vars[s]["do_ve_sap"].get(),
                 "do_ve_so": self.slot_vars[s]["do_ve_so"].get(),
@@ -2142,6 +2633,8 @@ class AutoSeriaV2App:
                         self.slot_vars[s]["cp_times"].set(cfg.get("cp_times", 1))
                         self.slot_vars[s]["do_nt"].set(cfg.get("do_nt", True))
                         self.slot_vars[s]["nt_times"].set(cfg.get("nt_times", 2))
+                        self.slot_vars[s]["do_chk"].set(cfg.get("do_chk", True))
+                        self.slot_vars[s]["chk_times"].set(cfg.get("chk_times", 1))
                         self.slot_vars[s]["do_daily"].set(cfg.get("do_daily", True))
                         self.slot_vars[s]["do_ve_sap"].set(cfg.get("do_ve_sap", False))
                         self.slot_vars[s]["do_ve_so"].set(cfg.get("do_ve_so", False))
@@ -2182,10 +2675,8 @@ class AutoSeriaV2App:
         self.all_enabled_var.set(all(self.slot_vars[s]["enabled"].get() for s in range(1, 13)))
         self.all_cp_var.set(all(self.slot_vars[s]["do_cp"].get() for s in range(1, 13)))
         self.all_nt_var.set(all(self.slot_vars[s]["do_nt"].get() for s in range(1, 13)))
+        self.all_chk_var.set(all(self.slot_vars[s]["do_chk"].get() for s in range(1, 13)))
         self.all_daily_var.set(all(self.slot_vars[s]["do_daily"].get() for s in range(1, 13)))
-        self.all_ve_sap_var.set(all(self.slot_vars[s]["do_ve_sap"].get() for s in range(1, 13)))
-        self.all_ve_so_var.set(all(self.slot_vars[s]["do_ve_so"].get() for s in range(1, 13)))
-        self.all_open_keys_var.set(all(self.slot_vars[s]["do_open_keys"].get() for s in range(1, 13)))
 
     def toggle_all_enabled(self):
         val = self.all_enabled_var.get()
@@ -2201,6 +2692,11 @@ class AutoSeriaV2App:
         val = self.all_nt_var.get()
         for s in range(1, 13):
             self.slot_vars[s]["do_nt"].set(val)
+
+    def toggle_all_chk(self):
+        val = self.all_chk_var.get()
+        for s in range(1, 13):
+            self.slot_vars[s]["do_chk"].set(val)
 
     def toggle_all_daily(self):
         val = self.all_daily_var.get()
@@ -2448,6 +2944,27 @@ class AutoSeriaV2App:
             self.engine.step_into_portal()
         self._run_in_worker(_test_flow, "Test Đi Thẳng 2s + Quét Vào Ô Xanh")
 
+    def run_test_enter_coi_hu_khong(self):
+        self._run_in_worker(self.engine.run_enter_coi_hu_khong, "Test Vào Ải Cõi Hư Không (Khe Nứt)")
+
+    def run_test_coi_hu_khong_stage1(self):
+        self._run_in_worker(self.engine.run_coi_hu_khong_stage1, "Test Bật Ván Bay & Bay Bậc 1")
+
+    def run_test_coi_hu_khong_to_cau_be(self):
+        self._run_in_worker(self.engine.run_coi_hu_khong_to_cau_be, "Test Toàn Bộ Lộ Trình (Bục 1 -> Jalm -> Khu vực Boss 1)")
+
+    def run_test_jalm_to_platform2(self):
+        self._run_in_worker(self.engine.fly_from_jalm_to_platform2, "Test từ Jalm -> Boss 1 (W+A 2s, V 2s, W+Shift + D, Đợi 7.5s, Đợi 2s + Space + A 0.5s, Thả phím đợi 10s, V 2s, Space 0.8s, W 10s kèm A 1s ở giây 3)")
+
+    def run_test_boss1_to_boss2(self):
+        self._run_in_worker(self.engine.move_from_boss1_to_boss2, "Test Sau Boss 1 (Chạy 20s -> Đợi 3s -> D 1.5s -> Chạy 5s -> Đợi 10s -> Vào giữa 2s -> Đợi 10s -> W 1.5s)")
+
+    def run_test_chk_exit(self):
+        self._run_in_worker(self.engine.finish_coi_hu_khong_boss2_and_exit, "Test Thoát Ải Sau Boss 2 (Tap W 25s -> Spam thoát ải -> Chờ sảnh ổn định)")
+
+    def run_test_chk(self):
+        self._run_in_worker(self.engine.run_coi_hu_khong_once, "Test Đi 1 Khe Nứt (Cõi Hư Không - Ghép Bot)")
+
     def run_test_cp(self):
         self._run_in_worker(self.engine.run_chinh_phat_once, "Test Đi 1 Chinh Phạt (Bot 4 Người)")
 
@@ -2462,6 +2979,13 @@ class AutoSeriaV2App:
             if self.daily_opts["thu"].get(): self.engine.run_daily_thu()
             if self.daily_opts["kho"].get(): self.engine.run_daily_kho()
             if self.daily_opts["so_tay"].get(): self.engine.run_daily_so_tay()
+            if self.daily_opts.get("ve_sap", None) and self.daily_opts["ve_sap"].get():
+                self.engine.run_use_ve_sap()
+            if self.daily_opts.get("ve_so", None) and self.daily_opts["ve_so"].get():
+                self.engine.run_use_ve_mat(ticket_count=5)
+            if self.daily_opts.get("open_keys", None) and self.daily_opts["open_keys"].get():
+                s_num = self._safe_int(self.test_slot_var, 1)
+                self._execute_character_box_key(s_num, f"Slot {s_num}")
         self._run_in_worker(_do_daily, "Test Daily")
 
     def _run_stage_turns(self, slot_label, stage_label, total_turns, run_once_fn):
@@ -2477,7 +3001,7 @@ class AutoSeriaV2App:
                 time.sleep(1.0)
 
     def _execute_character_plan(self, slot_label, cfg, slot_num=None):
-        """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Daily, Vé Sạp, Vé Số, Hộp & Chìa."""
+        """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Cõi Hư Không, Daily (bao gồm Vé Sạp, Vé Số, Mở Chìa)."""
         # 1. Đi Chinh Phạt (nếu tick chọn)
         if cfg["do_cp"].get():
             cp_times = self._safe_int(cfg["cp_times"], 0)
@@ -2488,38 +3012,35 @@ class AutoSeriaV2App:
             nt_times = self._safe_int(cfg["nt_times"], 0)
             self._run_stage_turns(slot_label, "Ngục Tối", nt_times, self.engine.run_nguc_toi_once)
 
-        # 3. Làm Daily (nếu tick chọn)
+        # 3. Đi Cõi Hư Không (nếu tick chọn)
+        if cfg.get("do_chk", None) and cfg["do_chk"].get():
+            chk_times = self._safe_int(cfg["chk_times"], 0)
+            self._run_stage_turns(slot_label, "Cõi Hư Không", chk_times, self.engine.run_coi_hu_khong_once)
+
+        # 4. Làm Daily (nếu tick chọn: Phúc lợi, Pin, Hạm đội, Thư, Kho, Sổ tay, Vé Sạp, Vé Số, Mở Chìa)
         if cfg["do_daily"].get():
             if not self.engine.is_running:
                 return
-            self.append_log(f"-> {slot_label}: Thực hiện Daily...")
+            self.append_log(f"-> {slot_label}: Thực hiện chuỗi Daily tổng hợp...")
             if self.daily_opts["phuc_loi"].get(): self.engine.run_daily_phuc_loi()
             if self.daily_opts["pin"].get(): self.engine.run_daily_pin()
             if self.daily_opts["ham_doi"].get(): self.engine.run_daily_ham_doi()
             if self.daily_opts["thu"].get(): self.engine.run_daily_thu()
             if self.daily_opts["kho"].get(): self.engine.run_daily_kho()
             if self.daily_opts["so_tay"].get(): self.engine.run_daily_so_tay()
-
-        # 4. Dùng Vé Sạp (nếu tick chọn)
-        if cfg["do_ve_sap"].get():
-            if not self.engine.is_running:
-                return
-            self.append_log(f"-> {slot_label}: Dùng Vé Sạp...")
-            self.engine.run_use_ve_sap()
-
-        # 5. Dùng Vé Số / Vé Mật Thất Lạc mặc định 5 vé (5 lần click nút đặt vé)
-        if cfg["do_ve_so"].get():
-            if not self.engine.is_running:
-                return
-            self.append_log(f"-> {slot_label}: Dùng 5 Vé Số (Vé Mật Thất)...")
-            self.engine.run_use_ve_mat(ticket_count=5)
-
-        # 6. Dùng / Mở Chìa Khóa Raid (nếu tick chọn)
-        if cfg.get("do_open_keys", None) and cfg["do_open_keys"].get():
-            if not self.engine.is_running:
-                return
-            s_num = slot_num if slot_num is not None else 1
-            self._execute_character_box_key(s_num, slot_label)
+            if self.daily_opts.get("ve_sap", None) and self.daily_opts["ve_sap"].get():
+                if self.engine.is_running:
+                    self.append_log(f"-> {slot_label}: [Daily] Dùng Vé Sạp...")
+                    self.engine.run_use_ve_sap()
+            if self.daily_opts.get("ve_so", None) and self.daily_opts["ve_so"].get():
+                if self.engine.is_running:
+                    self.append_log(f"-> {slot_label}: [Daily] Dùng 5 Vé Số (Vé Mật Thất Lạc)...")
+                    self.engine.run_use_ve_mat(ticket_count=5)
+            if self.daily_opts.get("open_keys", None) and self.daily_opts["open_keys"].get():
+                if self.engine.is_running:
+                    self.append_log(f"-> {slot_label}: [Daily] Mở Hộp Đổi Chìa Khóa Raid...")
+                    s_num = slot_num if slot_num is not None else 1
+                    self._execute_character_box_key(s_num, slot_label)
 
     # --------------------------------------------------------------------------
     # CHẠY RIÊNG NHÂN VẬT HIỆN TẠI (ĐANG Ở SẴN SẢNH - KHÔNG ĐỔI SLOT)
@@ -2547,14 +3068,21 @@ class AutoSeriaV2App:
 
                 slot_ref = self._safe_int(self.test_slot_var, 1)
                 cfg = self.slot_vars.get(slot_ref, self.slot_vars[1])
+                daily_items = []
+                if self.daily_opts["phuc_loi"].get(): daily_items.append("Phúc Lợi")
+                if self.daily_opts["pin"].get(): daily_items.append("Pin")
+                if self.daily_opts["ham_doi"].get(): daily_items.append("Hạm Đội")
+                if self.daily_opts["thu"].get(): daily_items.append("Thư")
+                if self.daily_opts["kho"].get(): daily_items.append("Kho")
+                if self.daily_opts["so_tay"].get(): daily_items.append("Sổ Tay")
+                if self.daily_opts.get("ve_sap", None) and self.daily_opts["ve_sap"].get(): daily_items.append("Vé Sạp")
+                if self.daily_opts.get("ve_so", None) and self.daily_opts["ve_so"].get(): daily_items.append("Vé Số")
+                if self.daily_opts.get("open_keys", None) and self.daily_opts["open_keys"].get(): daily_items.append("Mở Chìa")
                 self.append_log(
                     f"-> Áp dụng cấu hình theo Slot {slot_ref}: "
                     f"CP={self._safe_int(cfg['cp_times'], 0)}, "
                     f"NT={self._safe_int(cfg['nt_times'], 0)}, "
-                    f"Daily={cfg['do_daily'].get()}, "
-                    f"Vé Sạp={cfg['do_ve_sap'].get()}, "
-                    f"Vé Số={cfg['do_ve_so'].get()}, "
-                    f"Mở Chìa={cfg['do_open_keys'].get()}..."
+                    f"Daily={cfg['do_daily'].get()} ({', '.join(daily_items)})..."
                 )
 
                 self._execute_character_plan(f"Slot {slot_ref} (Hiện tại)", cfg, slot_num=slot_ref)
