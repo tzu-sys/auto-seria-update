@@ -1,7 +1,7 @@
 {
-  "version": "1.0.6",
-  "updated_at": "2026-12-03",
-  "changelog": "Tối ưu lộ trình Cõi Hư Không (Shift trước chọn ải, tinh chỉnh Bước 3-4-5-8, Boss 2 tap W/A/D 40s, tap thoát ải giữa-dưới 7s), thêm đợi 6s sau khi từ chối cho cả 3 ải, đổi phím Tạm dừng sang F5 (Dừng: F12)",
+  "version": "1.0.7",
+  "updated_at": "2026-12-04",
+  "changelog": "Tinh chỉnh Bước 8 ải Cõi Hư Không (tổng 16s: A giây 3, Space giây 4, thả W đợi 6s rồi giữ W tiếp đến hết + W+Space 2s), giữ đầy đủ đợi 6s sau từ chối cho cả 3 ải và phím tắt F5/F12",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

@@ -1158,7 +1158,7 @@ class SeriaEngineV2:
         left_a_seconds=0.5,
         left_wait_after_seconds=10.0,
         v_wait_seconds=2.0,
-        fly_straight_seconds=10.0,
+        fly_straight_seconds=16.0,
         fly_steer_a_seconds=1.0
     ):
         """
@@ -1288,28 +1288,40 @@ class SeriaEngineV2:
         pydirectinput.keyUp("space")
         time.sleep(0.2)
 
-        # 8. Giữ W bay thẳng khoảng 10s vào thẳng khu vực Boss 1: giây thứ 3 giữ A (1.0s), giây thứ 4 bấm nhẹ Space (0.2s)
-        self.log(f"-> Giữ phím [W] bay thẳng ({fly_straight_seconds:.1f}s), giây 3.0 giữ [A] ({fly_steer_a_seconds:.1f}s), giây 4.0 bấm nhẹ [Space] (0.2s)...")
+        # 8. Tổng 16s: 0-3s giữ W -> 3-4s giữ W+A (1.0s) -> 4.0-4.2s bấm nhẹ Space (0.2s) -> 4.2-10.2s thả W đợi 6.0s (4s+2s) -> 10.2-16.0s giữ lại W đến hết
+        self.log(f"-> Giữ phím [W] tổng {fly_straight_seconds:.1f}s (giây 3 giữ A 1.0s, giây 4 bấm nhẹ Space 0.2s, thả W đợi 6.0s rồi giữ W tiếp đến hết)...")
         pydirectinput.keyDown("w")
         try:
             t0 = time.time()
+            holding_w = True
             steered_a = False
             tapped_space = False
             while time.time() - t0 < fly_straight_seconds:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
+                # Giây 3.0 -> 4.0: giữ thêm A (1.0s)
                 if 3.0 <= elapsed < (3.0 + fly_steer_a_seconds) and not steered_a:
                     pydirectinput.keyDown("a")
                     steered_a = True
                 elif elapsed >= (3.0 + fly_steer_a_seconds) and steered_a:
                     pydirectinput.keyUp("a")
                     steered_a = False
+                # Giây 4.0 -> 4.2: bấm nhẹ Space (0.2s)
                 if 4.0 <= elapsed < 4.2 and not tapped_space:
                     pydirectinput.keyDown("space")
                     tapped_space = True
                 elif elapsed >= 4.2 and tapped_space:
                     pydirectinput.keyUp("space")
                     tapped_space = False
+                # Giây 4.2 -> 10.2 (4s + 2s = 6.0s): thả W đứng đợi, sau 10.2s giữ lại W đến hết 16.0s
+                if 4.2 <= elapsed < 10.2 and holding_w:
+                    pydirectinput.keyUp("w")
+                    holding_w = False
+                    self.log("-> [Bước 8] Đã bấm Space ở giây thứ 4: Thả phím W đợi 6.0s (4s + 2s)...")
+                elif elapsed >= 10.2 and not holding_w:
+                    pydirectinput.keyDown("w")
+                    holding_w = True
+                    self.log("-> [Bước 8] Hết 6.0s đợi: Tiếp tục giữ phím W đến hết 16.0s...")
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
@@ -1328,7 +1340,7 @@ class SeriaEngineV2:
             self.release_movement_keys()
             time.sleep(0.3)
 
-        self.log("[OK] Đã hoàn thành bay thẳng vào khu vực Boss 1 (giây 3 giữ A, giây 4 bấm nhẹ Space, sau đó W + Space 2.0s)!")
+        self.log("[OK] Đã hoàn thành Bước 8 (tổng 16.0s: A giây 3, Space giây 4, đợi 6.0s, giữ W tiếp + W+Space 2.0s)!")
         return True
 
     def run_coi_hu_khong_to_cau_be(self):
@@ -1369,7 +1381,7 @@ class SeriaEngineV2:
             left_a_seconds=0.5,
             left_wait_after_seconds=10.0,
             v_wait_seconds=2.0,
-            fly_straight_seconds=10.0,
+            fly_straight_seconds=16.0,
             fly_steer_a_seconds=1.0
         )
 
