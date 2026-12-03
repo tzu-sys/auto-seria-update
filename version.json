@@ -1,7 +1,7 @@
 {
-  "version": "1.0.5",
-  "updated_at": "2026-11-30",
-  "changelog": "Thêm tính năng tự động đi Cõi Hư Không (Khe Nứt) ghép 4 Bot, lọc người chơi, tích hợp cấu hình 12 nhân vật và tối ưu giao diện",
+  "version": "1.0.6",
+  "updated_at": "2026-12-03",
+  "changelog": "Tối ưu lộ trình Cõi Hư Không (Shift trước chọn ải, tinh chỉnh Bước 3-4-5-8, Boss 2 tap W/A/D 40s, tap thoát ải giữa-dưới 7s), thêm đợi 6s sau khi từ chối cho cả 3 ải, đổi phím Tạm dừng sang F5 (Dừng: F12)",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

@@ -312,10 +312,10 @@ class SeriaEngineV2:
         time.sleep(0.3)
 
     def check_hotkeys(self):
-        if win32api.GetAsyncKeyState(win32con.VK_F11) & 0x8000:
+        if win32api.GetAsyncKeyState(win32con.VK_F5) & 0x8000:
             self.is_paused = not self.is_paused
             state = "TẠM DỪNG (PAUSED)" if self.is_paused else "TIẾP TỤC (RESUMED)"
-            self.log(f"\n[HOTKEY F11] Tool {state}")
+            self.log(f"\n[HOTKEY F5] Tool {state}")
             time.sleep(0.4)
 
         if win32api.GetAsyncKeyState(win32con.VK_F12) & 0x8000:
@@ -325,9 +325,14 @@ class SeriaEngineV2:
 
         while self.is_paused and self.is_running:
             time.sleep(0.2)
-            if win32api.GetAsyncKeyState(win32con.VK_F11) & 0x8000:
+            if win32api.GetAsyncKeyState(win32con.VK_F12) & 0x8000:
+                self.is_running = False
                 self.is_paused = False
-                self.log("\n[HOTKEY F11] Tool TIẾP TỤC (RESUMED)")
+                self.log("\n[HOTKEY F12] Đã bấm dừng khẩn cấp!")
+                raise KeyboardInterrupt("Stop requested via F12")
+            if win32api.GetAsyncKeyState(win32con.VK_F5) & 0x8000:
+                self.is_paused = False
+                self.log("\n[HOTKEY F5] Tool TIẾP TỤC (RESUMED)")
                 time.sleep(0.4)
                 break
 
@@ -479,7 +484,7 @@ class SeriaEngineV2:
             start_t = time.time()
             last_p = 0.0
             while time.time() - start_t < seconds:
-                if win32api.GetAsyncKeyState(win32con.VK_F11) & 0x8000:
+                if win32api.GetAsyncKeyState(win32con.VK_F5) & 0x8000:
                     pydirectinput.keyUp("w")
                     self.check_hotkeys()
                     self.force_foreground()
@@ -999,10 +1004,14 @@ class SeriaEngineV2:
                 total_players = self.count_ready_players(screen2)
                 self.log(f"-> Quét lại lần 2: {total_players}/4 thành viên (đã trừ hao tải chậm)")
 
-        # TRƯỜNG HỢP 1: DƯỚI 4 NGƯỜI -> BẤM TỪ CHỐI ĐỂ GHÉP LẠI!
+        # TRƯỜNG HỢP 1: DƯỚI 4 NGƯỜI -> BẤM TỪ CHỐI VÀ ĐỢI 6.0S ĐỂ GHÉP LẠI!
         if total_players < 4:
-            self.log(f"-> [THIẾU NGƯỜI: Chỉ có {total_players}/4] Bấm [TỪ CHỐI] (532, 615) để ghép lại với Bot...")
-            self.click(COORDS["btn_tu_choi"][0], COORDS["btn_tu_choi"][1], delay=1.4, move_wait=0.28, label="Bấm Từ Chối")
+            self.log(f"-> [THIẾU NGƯỜI: Chỉ có {total_players}/4] Bấm [TỪ CHỐI] (537, 620) và đợi 6.0s rồi ghép lại...")
+            self.click(COORDS["btn_tu_choi"][0], COORDS["btn_tu_choi"][1], delay=0.4, move_wait=0.28, label="Bấm Từ Chối")
+            t_decline_wait = time.time()
+            while time.time() - t_decline_wait < 5.6:
+                self.check_hotkeys()
+                time.sleep(0.2)
             return False
 
         # TRƯỜNG HỢP 2: ĐỦ 4 NGƯỜI (1 NGƯỜI + 3 BOT HOÀN HẢO) -> BẤM CHUẨN BỊ NGAY!
@@ -1038,8 +1047,8 @@ class SeriaEngineV2:
                     return True
 
                 if attempt < max_declines:
-                    self.log(f"-> Chờ 1.2s rồi bấm [Ghép Cặp Nhanh] lại (đã trượt/từ chối {attempt}/{max_declines} lần)...")
-                    time.sleep(1.2)
+                    self.log(f"-> Bắt đầu bấm [Ghép Cặp Nhanh] lại (đã trượt/từ chối {attempt}/{max_declines} lần)...")
+                    time.sleep(0.4)
                 else:
                     self.log(f"-> [Đã từ chối {max_declines} lần - {stage_name}] Bấm ESC 1 lần thoát ra ngoài để thao tác vào lại ải...")
                     self.press_esc(delay=1.4)
@@ -1064,6 +1073,8 @@ class SeriaEngineV2:
 
     def open_coi_hu_khong_team(self):
         """Mở sảnh lập đội Cõi Hư Không (Khe Nứt)."""
+        self.log("-> Bấm nhẹ phím [Shift] 1 lần trước khi mở menu chọn ải Cõi Hư Không...")
+        self.press_key('shift', hold=0.1, delay=0.5)
         self.log("-> Bấm Menu Chiến Đấu ở sảnh...")
         self.click_coord("btn_menu_chien_dau", delay=1.8, move_wait=0.30)
         self.log("-> Bấm Khiêu Chiến...")
@@ -1181,27 +1192,67 @@ class SeriaEngineV2:
         self.log(f"-> Bấm phím [V] căn chỉnh hướng nhìn & đợi {v_pause_seconds:.1f}s trước khi chạy...")
         self.press_key('v', hold=0.18, delay=v_pause_seconds)
 
-        # 3. Giữ W + Shift để chạy nhanh vào bãi quái, kết hợp nút D nhẹ để bo góc phải
-        self.log(f"-> Bắt đầu chạy: Giữ [W + Shift] ({sprint_to_mob_seconds:.1f}s), kết hợp [D] nhẹ bo góc phải...")
+        # 2b. Nhấn giữ phím D trong 1.5s rồi bấm Shift 1 lần ngắt ván trước khi chạy sang bãi quái
+        self.log("-> Nhấn giữ phím [D] trong 1.5s...")
+        pydirectinput.keyDown("d")
+        try:
+            t_d = time.time()
+            while time.time() - t_d < 1.5:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            pydirectinput.keyUp("d")
+            time.sleep(0.10)
+
+        self.log("-> Bấm phím [Shift] 1 lần ngắt ván trước khi vào Bước 4...")
+        self.press_key('shift', hold=0.1, delay=0.3)
+
+        self.log("-> Bấm phím [V] canh góc nhìn trước khi vào Bước 4...")
+        self.press_key('v', hold=0.18, delay=1.5)
+
+        # 3. Giữ W + Shift để chạy nhanh vào bãi quái, giây thứ 1.0 nhấp nhẹ A (0.25s), giây thứ 2.0 giữ D bo góc phải rồi bấm nhẹ Space
+        self.log(f"-> Bắt đầu chạy: Giữ [W + Shift] ({sprint_to_mob_seconds:.1f}s), giây 1.0 nhấp [A] (0.25s), giây 2.0 giữ [D] ({steer_d_seconds:.1f}s) rồi bấm nhẹ [Space]...")
         pydirectinput.keyDown("w")
         pydirectinput.keyDown("shift")
         try:
             t0 = time.time()
+            steered_a = False
             steered_d = False
+            tapped_space = False
+            space_start = 2.0 + steer_d_seconds
+            space_end = space_start + 0.2
             while time.time() - t0 < sprint_to_mob_seconds:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
+                # Tại giây thứ 1.0, nhấp nhẹ A trong 0.25s
+                if 1.0 <= elapsed < 1.25 and not steered_a:
+                    pydirectinput.keyDown("a")
+                    steered_a = True
+                elif elapsed >= 1.25 and steered_a:
+                    pydirectinput.keyUp("a")
+                    steered_a = False
                 # Sau khoảng 2.0s chạy thẳng, chèn giữ nhẹ D trong steer_d_seconds để bo góc phải
-                if 2.0 <= elapsed < (2.0 + steer_d_seconds) and not steered_d:
+                if 2.0 <= elapsed < space_start and not steered_d:
                     pydirectinput.keyDown("d")
                     steered_d = True
-                elif elapsed >= (2.0 + steer_d_seconds) and steered_d:
+                elif elapsed >= space_start and steered_d:
                     pydirectinput.keyUp("d")
                     steered_d = False
+                # Ngay sau khi thả phím D, bấm nhẹ Space (0.2s)
+                if space_start <= elapsed < space_end and not tapped_space:
+                    pydirectinput.keyDown("space")
+                    tapped_space = True
+                elif elapsed >= space_end and tapped_space:
+                    pydirectinput.keyUp("space")
+                    tapped_space = False
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
             time.sleep(0.2)
+
+        # 3b. Bấm Shift 1 cái để ngắt ván sau khi tới bãi quái
+        self.log("-> Bấm phím [Shift] 1 cái ngắt ván...")
+        self.press_key('shift', hold=0.1, delay=0.3)
 
         # 4. Khi đã tới bãi quái: Dừng lại đợi 7.5s cho Bot clear quái
         self.log(f"-> Đã tới bãi quái: Dừng lại đợi {wait_mob_seconds:.1f}s cho Bot dọn quái & ổn định...")
@@ -1210,9 +1261,10 @@ class SeriaEngineV2:
             self.check_hotkeys()
             time.sleep(0.5)
 
-        # 5. Đợi 2s -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 4.0s
+        # 5. Đợi 2s -> Giữ Shift khởi động ván -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 10.0s
         self.log("-> Đợi thêm 2.0s ổn định vị trí...")
         time.sleep(2.0)
+        self.activate_hoverboard(hold_seconds=3.0)
         self.log("-> Bấm phím [Space]...")
         self.press_key('space', hold=0.2, delay=0.1)
         self.log(f"-> Nhấp giữ phím [A] sang trái khoảng {left_a_seconds:.1f}s...")
@@ -1236,12 +1288,13 @@ class SeriaEngineV2:
         pydirectinput.keyUp("space")
         time.sleep(0.2)
 
-        # 8. Giữ W bay thẳng khoảng 10s vào thẳng khu vực Boss 1, tại giây thứ 3 nhấp nhẹ A (1s)
-        self.log(f"-> Giữ phím [W] bay thẳng ({fly_straight_seconds:.1f}s), tại giây thứ 3.0 nhấp [A] ({fly_steer_a_seconds:.1f}s) rồi tiếp tục vào Boss 1...")
+        # 8. Giữ W bay thẳng khoảng 10s vào thẳng khu vực Boss 1: giây thứ 3 giữ A (1.0s), giây thứ 4 bấm nhẹ Space (0.2s)
+        self.log(f"-> Giữ phím [W] bay thẳng ({fly_straight_seconds:.1f}s), giây 3.0 giữ [A] ({fly_steer_a_seconds:.1f}s), giây 4.0 bấm nhẹ [Space] (0.2s)...")
         pydirectinput.keyDown("w")
         try:
             t0 = time.time()
             steered_a = False
+            tapped_space = False
             while time.time() - t0 < fly_straight_seconds:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
@@ -1251,12 +1304,31 @@ class SeriaEngineV2:
                 elif elapsed >= (3.0 + fly_steer_a_seconds) and steered_a:
                     pydirectinput.keyUp("a")
                     steered_a = False
+                if 4.0 <= elapsed < 4.2 and not tapped_space:
+                    pydirectinput.keyDown("space")
+                    tapped_space = True
+                elif elapsed >= 4.2 and tapped_space:
+                    pydirectinput.keyUp("space")
+                    tapped_space = False
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
             time.sleep(0.3)
 
-        self.log("[OK] Đã hoàn thành bay thẳng vào khu vực Boss 1 (kèm nhấp A ở giây thứ 3)!")
+        # 8b. Sau bước 8: Giữ W + Space bay/đi thẳng thêm 2.0s vào sâu khu vực Boss 1
+        self.log("-> [Sau Bước 8] Giữ [W + Space] đi thẳng thêm 2.0s...")
+        pydirectinput.keyDown("w")
+        pydirectinput.keyDown("space")
+        try:
+            t_extra = time.time()
+            while time.time() - t_extra < 2.0:
+                self.check_hotkeys()
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.3)
+
+        self.log("[OK] Đã hoàn thành bay thẳng vào khu vực Boss 1 (giây 3 giữ A, giây 4 bấm nhẹ Space, sau đó W + Space 2.0s)!")
         return True
 
     def run_coi_hu_khong_to_cau_be(self):
@@ -1315,7 +1387,7 @@ class SeriaEngineV2:
         3. Thực hiện toàn bộ lộ trình ván bay tới sảnh Boss 1 (Bước 1 -> Bước 8)
         4. Chờ Bot hạ Boss 1 (7.0s)
         5. Thực hiện toàn bộ lộ trình di chuyển sang Boss 2 (Bước 10 -> Bước 15)
-        6. Chờ Bot hạ Boss 2 (tap W liên tục 25.0s), tap liên tục chuột gần dưới màn hình thoát ải
+        6. Chờ Bot hạ Boss 2 (tap W, A, D liên tục 40.0s), tap liên tục chuột gần dưới màn hình thoát ải
         7. Chờ load màn hình về Màn Hình Chính & các bước ổn định sảnh
         """
         self.log("\n=== [ĐI ẢI CÕI HƯ KHÔNG (KHE NỨT): GHÉP VỚI BOT 4 NGƯỜI] ===")
@@ -1350,8 +1422,8 @@ class SeriaEngineV2:
             walk_final_seconds=1.5
         )
 
-        # Sau bước 15: Đợi 25s -> Tap liên tục dưới màn hình thoát ải -> Chờ load về Màn Hình Chính -> Ổn định sảnh
-        return self.finish_coi_hu_khong_boss2_and_exit(wait_boss2_seconds=25.0)
+        # Sau bước 15: Đợi 40s (tap W, A, D liên tục) -> Tap liên tục dưới màn hình thoát ải -> Chờ load về Màn Hình Chính -> Ổn định sảnh
+        return self.finish_coi_hu_khong_boss2_and_exit(wait_boss2_seconds=40.0)
 
     def move_from_boss1_to_boss2(
         self,
@@ -1461,10 +1533,10 @@ class SeriaEngineV2:
         self.log("[OK] Đã hoàn thành toàn bộ lộ trình di chuyển sang Boss 2!")
         return True
 
-    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=25.0):
+    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=40.0):
         """
         Quy trình kết thúc sau bước 15:
-        1. Trong thời gian 25s: Tap phím W liên tục cho đến khi hết 25s (kèm bấm P)
+        1. Trong thời gian 40s: Tap luân phiên các phím W, A, D liên tục cho đến khi hết 40s (kèm bấm P)
         2. Tap liên tục chuột vào gần dưới màn hình (683, 715) để thoát ải
         3. Chờ load màn hình load ải sẽ đến Màn Hình Chính
         4. Các bước chờ sảnh đợi ổn định như những ải khác (chờ 7s, click kích hoạt sảnh, quét tắt popup)
@@ -1472,33 +1544,54 @@ class SeriaEngineV2:
         self.check_hotkeys()
         self.force_foreground()
 
-        # 1. Trong thời gian 25s: Tap phím W liên tục đến khi hết 25s
-        self.log(f"-> [Sau Bước 15] Tap phím [W] liên tục trong {wait_boss2_seconds:.1f}s cho Bot diệt Boss 2...")
+        # 1. Trong thời gian 40s: Tap luân phiên phím W, A, D liên tục đến khi hết 40s
+        self.log(f"-> [Sau Bước 15] Tap luân phiên phím [W, A, D] liên tục trong {wait_boss2_seconds:.1f}s cho Bot diệt Boss 2...")
         t0 = time.time()
+        last_p_time = 0.0
+        tap_cycle = ("w", "a", "w", "d")
+        cycle_idx = 0
         try:
             while time.time() - t0 < wait_boss2_seconds:
                 self.check_hotkeys()
-                pydirectinput.keyDown("w")
+                key = tap_cycle[cycle_idx % len(tap_cycle)]
+                cycle_idx += 1
+                pydirectinput.keyDown(key)
                 time.sleep(0.15)
-                pydirectinput.keyUp("w")
+                pydirectinput.keyUp(key)
                 time.sleep(0.10)
-                # Bấm P mỗi vài giây bỏ qua cutscene
-                if int(time.time() - t0) % 2 == 0:
+                # Bấm P mỗi 2 giây bỏ qua cutscene
+                elapsed = time.time() - t0
+                if elapsed - last_p_time >= 2.0:
                     self.press_key('p', hold=0.03, delay=0.05)
+                    last_p_time = elapsed
         finally:
             self.release_movement_keys()
             time.sleep(0.2)
 
-        # 2. Tap liên tục chuột vào gần dưới màn hình để thoát ải
-        self.log("-> Tap liên tục chuột vào gần dưới màn hình (683, 715) để thoát ải...")
-        self.spam_click(683, 715, count=30, interval=0.08, label="Spam thoát ải Khe Nứt")
-        time.sleep(1.0)
+        # 2. Tap liên tục chuột vào khoảng giữa màn hình hơi xuống dưới (683, 520) để thoát ải
+        self.log("-> Tap liên tục chuột vào vị trí giữa-dưới màn hình (683, 520) để thoát ải...")
+        self.spam_click(683, 520, count=30, interval=0.08, label="Spam thoát ải Khe Nứt")
+        time.sleep(0.5)
 
-        # 3. Chờ load màn hình load ải sẽ đến màn hình chính và các bước chờ sảnh đợi ổn định
-        self.log("-> Chờ load màn hình thoát ải về Màn Hình Chính (chờ 7.0s ổn định sảnh)...")
-        time.sleep(7.0)
+        # 3. Bước 18: Trong 7.0s chờ load màn hình thoát ải về Màn Hình Chính, tiếp tục tap chuột liên tục tại (683, 520)
+        self.log("-> Chờ load về Màn Hình Chính: tiếp tục tap chuột liên tục trong 7.0s tại (683, 520)...")
         self.force_foreground()
-        self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+        try:
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        except Exception:
+            pass
+        win32api.SetCursorPos((683, 520))
+        pydirectinput.moveTo(683, 520)
+        t_exit = time.time()
+        while time.time() - t_exit < 7.0:
+            self.check_hotkeys()
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            time.sleep(0.05)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            time.sleep(0.15)
+
+        self.force_foreground()
+        self.click(683, 520, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
         self.check_and_close_popups()
 
         self.log("[OK] Đã hoàn thành toàn bộ ải Cõi Hư Không (Khe Nứt) và trở về Sảnh Chính an toàn!")
@@ -2295,7 +2388,7 @@ class AutoSeriaV2App:
         )
         cbo_speed.pack(side="left", padx=2)
         cbo_speed.bind("<<ComboboxSelected>>", lambda e: self.engine.set_speed_mode(self.speed_mode_var.get()))
-        tk.Label(top_r1, text="[F11: Pause | F12: Dừng]", fg="#ef4444", font=("Segoe UI", 8, "bold")).pack(side="right", padx=2)
+        tk.Label(top_r1, text="[F5: Pause | F12: Dừng]", fg="#ef4444", font=("Segoe UI", 8, "bold")).pack(side="right", padx=2)
 
         top_r2 = ttk.Frame(top_bar)
         top_r2.pack(fill="x", padx=6, pady=(2, 4))
