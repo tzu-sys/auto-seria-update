@@ -1127,8 +1127,8 @@ class SeriaEngineV2:
         self.check_hotkeys()
         self.force_foreground()
 
-        self.log("-> Giữ phím [Shift] 3.0s khởi động ván bay...")
-        self.activate_hoverboard(hold_seconds=3.0)
+        self.log("-> Bấm phím [Shift] 1 lần khởi động ván bay...")
+        self.press_key('shift', hold=0.15, delay=0.5)
 
         self.log("-> Bấm [Space] để ván bay bổng lên cao...")
         pydirectinput.keyDown("space")
@@ -1152,13 +1152,13 @@ class SeriaEngineV2:
         self,
         curve_wa_seconds=2.0,
         v_pause_seconds=2.0,
-        sprint_to_mob_seconds=5.5,
-        steer_d_seconds=0.8,
+        sprint_to_mob_seconds=19.0,
+        steer_d_seconds=2.0,
         wait_mob_seconds=7.5,
         left_a_seconds=0.5,
         left_wait_after_seconds=10.0,
         v_wait_seconds=2.0,
-        fly_straight_seconds=16.0,
+        fly_straight_seconds=12.0,
         fly_steer_a_seconds=1.0
     ):
         """
@@ -1210,36 +1210,67 @@ class SeriaEngineV2:
         self.log("-> Bấm phím [V] canh góc nhìn trước khi vào Bước 4...")
         self.press_key('v', hold=0.18, delay=1.5)
 
-        # 3. Giữ W + Shift để chạy nhanh vào bãi quái, giây thứ 1.0 nhấp nhẹ A (0.25s), giây thứ 2.0 giữ D bo góc phải rồi bấm nhẹ Space
-        self.log(f"-> Bắt đầu chạy: Giữ [W + Shift] ({sprint_to_mob_seconds:.1f}s), giây 1.0 nhấp [A] (0.25s), giây 2.0 giữ [D] ({steer_d_seconds:.1f}s) rồi bấm nhẹ [Space]...")
+        # 3. Bước 4 (Tổng 19.0s):
+        #    - 0.0s -> 2.0s: Giữ W + Shift (giây 1.0 -> 1.25 nhấp nhẹ A 0.25s)
+        #    - 2.0s -> 13.0s: Thả phím -> Bấm nhẹ Shift 1 cái -> Đợi 11.0s
+        #    - 13.0s -> 16.0s: Giữ Shift 3.0s để khởi động ván bay
+        #    - 16.0s -> 19.0s: Bo góc phải W + Shift + D (2.0s) -> bấm nhẹ Space (0.2s) -> đi thẳng W + Shift thêm 0.8s đến hết 19.0s
+        self.log(f"-> Bắt đầu Bước 4 (Tổng {sprint_to_mob_seconds:.1f}s): 0-2s chạy [W+Shift] (giây 1 nhấp [A]) -> bấm nhẹ [Shift] đợi 11s -> giữ [Shift] 3s -> bo phải [D] ({steer_d_seconds:.1f}s) -> bấm nhẹ [Space] -> đi thẳng đến hết {sprint_to_mob_seconds:.1f}s...")
+        t0 = time.time()
         pydirectinput.keyDown("w")
         pydirectinput.keyDown("shift")
         try:
-            t0 = time.time()
+            # Chặng 4a: 0.0s -> 2.0s (tại 1.0s -> 1.25s nhấp nhẹ A)
             steered_a = False
-            steered_d = False
-            tapped_space = False
-            space_start = 2.0 + steer_d_seconds
-            space_end = space_start + 0.2
-            while time.time() - t0 < sprint_to_mob_seconds:
+            while time.time() - t0 < 2.0:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
-                # Tại giây thứ 1.0, nhấp nhẹ A trong 0.25s
                 if 1.0 <= elapsed < 1.25 and not steered_a:
                     pydirectinput.keyDown("a")
                     steered_a = True
                 elif elapsed >= 1.25 and steered_a:
                     pydirectinput.keyUp("a")
                     steered_a = False
-                # Sau khoảng 2.0s chạy thẳng, chèn giữ nhẹ D trong steer_d_seconds để bo góc phải
-                if 2.0 <= elapsed < space_start and not steered_d:
-                    pydirectinput.keyDown("d")
-                    steered_d = True
-                elif elapsed >= space_start and steered_d:
+                time.sleep(0.05)
+
+            if steered_a:
+                pydirectinput.keyUp("a")
+
+            # Chặng 4b (2.0s -> 13.0s): Thả phím -> bấm nhẹ Shift 1 cái -> đợi 11.0s trước khi bật lại ván bay
+            pydirectinput.keyUp("shift")
+            pydirectinput.keyUp("w")
+            time.sleep(0.05)
+            self.log("-> [Bước 4] Trước khi bo phải: Bấm nhẹ [Shift] 1 cái -> Đợi 11.0s...")
+            pydirectinput.keyDown("shift")
+            time.sleep(0.1)
+            pydirectinput.keyUp("shift")
+
+            while time.time() - t0 < 13.0:
+                self.check_hotkeys()
+                time.sleep(0.05)
+
+            # Chặng 4c (13.0s -> 16.0s): Giữ Shift 3.0s khởi động ván bay
+            self.log("-> [Bước 4] Giữ [Shift] 3.0s khởi động ván bay...")
+            pydirectinput.keyDown("shift")
+            while time.time() - t0 < 16.0:
+                self.check_hotkeys()
+                time.sleep(0.05)
+
+            # Chặng 4d (16.0s -> sprint_to_mob_seconds = 19.0s): Bo góc phải W + Shift + D (2.0s) -> bấm nhẹ Space (0.2s) -> đi thẳng thêm 0.8s đến hết 19.0s
+            self.log(f"-> [Bước 4] Bo góc phải [W + Shift + D] ({steer_d_seconds:.1f}s) -> bấm nhẹ [Space] -> chạy nốt đến hết {sprint_to_mob_seconds:.1f}s...")
+            pydirectinput.keyDown("w")
+            pydirectinput.keyDown("d")
+            steered_d = True
+            tapped_space = False
+            d_end = 16.0 + steer_d_seconds
+            space_end = d_end + 0.2
+            while time.time() - t0 < sprint_to_mob_seconds:
+                self.check_hotkeys()
+                elapsed = time.time() - t0
+                if elapsed >= d_end and steered_d:
                     pydirectinput.keyUp("d")
                     steered_d = False
-                # Ngay sau khi thả phím D, bấm nhẹ Space (0.2s)
-                if space_start <= elapsed < space_end and not tapped_space:
+                if d_end <= elapsed < space_end and not tapped_space:
                     pydirectinput.keyDown("space")
                     tapped_space = True
                 elif elapsed >= space_end and tapped_space:
@@ -1261,9 +1292,12 @@ class SeriaEngineV2:
             self.check_hotkeys()
             time.sleep(0.5)
 
-        # 5. Đợi 2s -> Giữ Shift khởi động ván -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 10.0s
-        self.log("-> Đợi thêm 2.0s ổn định vị trí...")
-        time.sleep(2.0)
+        # 5. Đợi 5.0s ổn định -> Giữ Shift khởi động ván -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 10.0s
+        self.log("-> Đợi thêm 5.0s ổn định vị trí...")
+        t_wait_stab = time.time()
+        while time.time() - t_wait_stab < 5.0:
+            self.check_hotkeys()
+            time.sleep(0.2)
         self.activate_hoverboard(hold_seconds=3.0)
         self.log("-> Bấm phím [Space]...")
         self.press_key('space', hold=0.2, delay=0.1)
@@ -1281,66 +1315,58 @@ class SeriaEngineV2:
         self.log(f"-> Bấm phím [V] quay vào cửa Boss & đợi thêm {v_wait_seconds:.1f}s...")
         self.press_key('v', hold=0.18, delay=v_wait_seconds)
 
-        # 7. Dùng Space 1 lần để ván bay bổng lên cao (bỏ Shift 3s)
-        self.log("-> Dùng [Space] 1 lần (0.8s) để ván bay bổng lên cao...")
-        pydirectinput.keyDown("space")
-        time.sleep(0.8)
-        pydirectinput.keyUp("space")
-        time.sleep(0.2)
-
-        # 8. Tổng 16s: 0-3s giữ W -> 3-4s giữ W+A (1.0s) -> 4.0-4.2s bấm nhẹ Space (0.2s) -> 4.2-10.2s thả W đợi 6.0s (4s+2s) -> 10.2-16.0s giữ lại W đến hết
-        self.log(f"-> Giữ phím [W] tổng {fly_straight_seconds:.1f}s (giây 3 giữ A 1.0s, giây 4 bấm nhẹ Space 0.2s, thả W đợi 6.0s rồi giữ W tiếp đến hết)...")
-        pydirectinput.keyDown("w")
+        # 8. (Đã bỏ Bước 7 & Bước 8b):
+        #    8.1: Giữ W đi thẳng 1.0s -> 8.2: Đợi 3.0s
+        #    8.3: Bấm Space (0.2s) -> Giữ W bay thẳng 1.0s
+        #    8.4: Nhấp giữ A 0.5s -> Tiếp tục giữ W bay thẳng 4.0s vào sảnh Boss 1 -> Sang Bước 9
+        self.log("-> [Bước 8] W 1.0s -> Đợi 3.0s -> Space -> Bay thẳng W 1.0s -> Nhấp A 0.5s -> Bay thẳng W 4.0s vào Boss 1...")
         try:
+            # 8.1: Giữ W đi thẳng 1.0s
+            pydirectinput.keyDown("w")
             t0 = time.time()
-            holding_w = True
-            steered_a = False
-            tapped_space = False
-            while time.time() - t0 < fly_straight_seconds:
+            while time.time() - t0 < 1.0:
                 self.check_hotkeys()
-                elapsed = time.time() - t0
-                # Giây 3.0 -> 4.0: giữ thêm A (1.0s)
-                if 3.0 <= elapsed < (3.0 + fly_steer_a_seconds) and not steered_a:
-                    pydirectinput.keyDown("a")
-                    steered_a = True
-                elif elapsed >= (3.0 + fly_steer_a_seconds) and steered_a:
-                    pydirectinput.keyUp("a")
-                    steered_a = False
-                # Giây 4.0 -> 4.2: bấm nhẹ Space (0.2s)
-                if 4.0 <= elapsed < 4.2 and not tapped_space:
-                    pydirectinput.keyDown("space")
-                    tapped_space = True
-                elif elapsed >= 4.2 and tapped_space:
-                    pydirectinput.keyUp("space")
-                    tapped_space = False
-                # Giây 4.2 -> 10.2 (4s + 2s = 6.0s): thả W đứng đợi, sau 10.2s giữ lại W đến hết 16.0s
-                if 4.2 <= elapsed < 10.2 and holding_w:
-                    pydirectinput.keyUp("w")
-                    holding_w = False
-                    self.log("-> [Bước 8] Đã bấm Space ở giây thứ 4: Thả phím W đợi 6.0s (4s + 2s)...")
-                elif elapsed >= 10.2 and not holding_w:
-                    pydirectinput.keyDown("w")
-                    holding_w = True
-                    self.log("-> [Bước 8] Hết 6.0s đợi: Tiếp tục giữ phím W đến hết 16.0s...")
                 time.sleep(0.05)
-        finally:
-            self.release_movement_keys()
-            time.sleep(0.3)
+            pydirectinput.keyUp("w")
 
-        # 8b. Sau bước 8: Giữ W + Space bay/đi thẳng thêm 2.0s vào sâu khu vực Boss 1
-        self.log("-> [Sau Bước 8] Giữ [W + Space] đi thẳng thêm 2.0s...")
-        pydirectinput.keyDown("w")
-        pydirectinput.keyDown("space")
-        try:
-            t_extra = time.time()
-            while time.time() - t_extra < 2.0:
+            # 8.2: Đợi 3.0s
+            self.log("-> [Bước 8] Đã đi thẳng 1.0s: Đứng đợi 3.0s...")
+            t_wait3 = time.time()
+            while time.time() - t_wait3 < 3.0:
+                self.check_hotkeys()
+                time.sleep(0.05)
+
+            # 8.3: Bấm Space -> Bay thẳng W 1.0s
+            self.log("-> [Bước 8] Bấm [Space] -> Giữ [W] bay thẳng 1.0s...")
+            pydirectinput.keyDown("space")
+            time.sleep(0.2)
+            pydirectinput.keyUp("space")
+            time.sleep(0.05)
+
+            pydirectinput.keyDown("w")
+            t_fly1 = time.time()
+            while time.time() - t_fly1 < 1.0:
+                self.check_hotkeys()
+                time.sleep(0.05)
+
+            # 8.4: Nhấp giữ A 0.5s rồi tiếp tục giữ W bay thẳng 4.0s vào Boss 1
+            self.log("-> [Bước 8] Nhấp giữ [A] 0.5s -> Tiếp tục giữ [W] bay thẳng 4.0s vào Boss 1...")
+            pydirectinput.keyDown("a")
+            t_a = time.time()
+            while time.time() - t_a < 0.5:
+                self.check_hotkeys()
+                time.sleep(0.05)
+            pydirectinput.keyUp("a")
+
+            t_fly2 = time.time()
+            while time.time() - t_fly2 < 4.0:
                 self.check_hotkeys()
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
             time.sleep(0.3)
 
-        self.log("[OK] Đã hoàn thành Bước 8 (tổng 16.0s: A giây 3, Space giây 4, đợi 6.0s, giữ W tiếp + W+Space 2.0s)!")
+        self.log("[OK] Đã hoàn thành Bước 8 (W 1s -> Đợi 3s -> Space -> W 1s -> A 0.5s -> W 4s vào Boss 1)!")
         return True
 
     def run_coi_hu_khong_to_cau_be(self):
@@ -1368,6 +1394,10 @@ class SeriaEngineV2:
             self.check_hotkeys()
             time.sleep(0.5)
 
+        # Bấm nhẹ phím D trước khi vào Bước 2
+        self.log("-> Bấm nhẹ phím [D] trước khi vào Bước 2...")
+        self.press_key('d', hold=0.15, delay=0.15)
+
         # Chặng 2: Bật ván 1 lần + Space phi thẳng tới Jalm
         self.fly_straight_high_to_jalm(seconds=7.0)
 
@@ -1375,13 +1405,13 @@ class SeriaEngineV2:
         self.fly_from_jalm_to_platform2(
             curve_wa_seconds=2.0,
             v_pause_seconds=2.0,
-            sprint_to_mob_seconds=5.5,
-            steer_d_seconds=0.8,
+            sprint_to_mob_seconds=19.0,
+            steer_d_seconds=2.0,
             wait_mob_seconds=7.5,
             left_a_seconds=0.5,
             left_wait_after_seconds=10.0,
             v_wait_seconds=2.0,
-            fly_straight_seconds=16.0,
+            fly_straight_seconds=12.0,
             fly_steer_a_seconds=1.0
         )
 
@@ -1422,7 +1452,7 @@ class SeriaEngineV2:
             self.press_key('p', hold=0.05, delay=0.10)
             time.sleep(0.9)
 
-        # Di chuyển từ Boss 1 sang Boss 2: Chạy 20s -> Đợi 3s -> D 1.5s -> Chạy 5s -> Đợi 10s -> Đi bộ vào giữa 2s -> Đợi 10s -> Đi thẳng W 1.5s
+        # Di chuyển từ Boss 1 sang Boss 2: Chạy 20s -> Đợi 3s -> D 1.5s -> Chạy 5s -> Đợi 1s + Shift -> Đợi 10s -> Đi bộ vào giữa 2s -> Đợi 10s -> Đi thẳng W 1.5s
         self.move_from_boss1_to_boss2(
             sprint_seconds=20.0,
             wait_before_turn_seconds=3.0,
@@ -1434,7 +1464,7 @@ class SeriaEngineV2:
             walk_final_seconds=1.5
         )
 
-        # Sau bước 15: Đợi 40s (tap W, A, D liên tục) -> Tap liên tục dưới màn hình thoát ải -> Chờ load về Màn Hình Chính -> Ổn định sảnh
+        # Sau bước 15: Đợi 40s (di chuyển W, A, D liên tục + đầu 20s cuối đi thẳng W 1s) -> Tap liên tục thoát ải -> Về Màn Hình Chính
         return self.finish_coi_hu_khong_boss2_and_exit(wait_boss2_seconds=40.0)
 
     def move_from_boss1_to_boss2(
@@ -1502,11 +1532,24 @@ class SeriaEngineV2:
             self.release_movement_keys()
             time.sleep(0.1)
 
-        # 5. Sau khi chạy 5s: Dừng lại đợi 10s (đã bỏ bước đi lòng vòng)
-        self.log(f"-> Dừng lại đợi {wait_after_sprint_seconds:.1f}s...")
+        # 4b. Sau Bước 12: Đợi 1.0s rồi bấm Shift 1 lần
+        self.log("-> [Sau Bước 12] Đợi 1.0s rồi bấm [Shift] 1 lần...")
+        t_wait_12 = time.time()
+        while time.time() - t_wait_12 < 1.0:
+            self.check_hotkeys()
+            time.sleep(0.05)
+        self.press_key('shift', hold=0.1, delay=0.3)
+
+        # 5. Bước 13: Dừng lại đợi 10s (sau 5.0s bấm nhẹ Shift 1 lần)
+        self.log(f"-> [Bước 13] Dừng lại đợi {wait_after_sprint_seconds:.1f}s (sau 5.0s bấm nhẹ Shift)...")
         t_w10 = time.time()
+        tapped_shift_13 = False
         while time.time() - t_w10 < wait_after_sprint_seconds:
             self.check_hotkeys()
+            if (time.time() - t_w10) >= 5.0 and not tapped_shift_13:
+                tapped_shift_13 = True
+                self.log("-> [Bước 13 - Giây 5.0] Bấm nhẹ [Shift] 1 lần...")
+                self.press_key('shift', hold=0.1, delay=0.15)
             self.press_key('p', hold=0.05, delay=0.1)
             time.sleep(0.9)
 
@@ -1548,23 +1591,50 @@ class SeriaEngineV2:
     def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=40.0):
         """
         Quy trình kết thúc sau bước 15:
-        1. Trong thời gian 40s: Tap luân phiên các phím W, A, D liên tục cho đến khi hết 40s (kèm bấm P)
-        2. Tap liên tục chuột vào gần dưới màn hình (683, 715) để thoát ải
-        3. Chờ load màn hình load ải sẽ đến Màn Hình Chính
-        4. Các bước chờ sảnh đợi ổn định như những ải khác (chờ 7s, click kích hoạt sảnh, quét tắt popup)
+        1. Trong 40s: di chuyển liên tục bằng W, A, D (20s đầu kèm tap Tab liên tục, đầu 20s cuối đi thẳng W 1.0s, bấm P định kỳ)
+        2. Tap liên tục chuột vào vị trí giữa-dưới màn hình (683, 520) để thoát ải
+        3. Chờ load màn hình 7s (tiếp tục tap chuột tại 683, 520) sẽ đến Màn Hình Chính
+        4. Các bước chờ sảnh đợi ổn định như những ải khác (click kích hoạt sảnh, quét tắt popup)
         """
         self.check_hotkeys()
         self.force_foreground()
 
-        # 1. Trong thời gian 40s: Tap luân phiên phím W, A, D liên tục đến khi hết 40s
-        self.log(f"-> [Sau Bước 15] Tap luân phiên phím [W, A, D] liên tục trong {wait_boss2_seconds:.1f}s cho Bot diệt Boss 2...")
+        # 1. Trong thời gian 40s: Di chuyển liên tục W, A, D (20s đầu tap Tab liên tục, đầu 20s cuối giữ W đi thẳng 1.0s)
+        self.log(f"-> [Bước 16] Trong {wait_boss2_seconds:.1f}s: Di chuyển liên tục [W, A, D] (20s đầu tap Tab, đầu 20s cuối đi thẳng W 1.0s)...")
         t0 = time.time()
         last_p_time = 0.0
+        last_tab_time = 0.0
+        walk_last_20_done = False
+        walk_trigger_at = max(0.0, wait_boss2_seconds - 20.0)
         tap_cycle = ("w", "a", "w", "d")
         cycle_idx = 0
         try:
             while time.time() - t0 < wait_boss2_seconds:
                 self.check_hotkeys()
+                elapsed = time.time() - t0
+
+                # Đầu khoảng 20s cuối (tại giây 20.0): đi thẳng bằng W khoảng 1.0s
+                if elapsed >= walk_trigger_at and not walk_last_20_done:
+                    walk_last_20_done = True
+                    self.log("-> [Bước 16] Vào 20s cuối: Giữ phím [W] đi thẳng 1.0s...")
+                    pydirectinput.keyDown("w")
+                    try:
+                        t_w = time.time()
+                        while time.time() - t_w < 1.0:
+                            self.check_hotkeys()
+                            time.sleep(0.05)
+                    finally:
+                        pydirectinput.keyUp("w")
+                        time.sleep(0.05)
+                    continue
+
+                # Trong 20s đầu: tap phím Tab liên tục xen kẽ cùng W/A/D
+                if elapsed < 20.0 and (elapsed - last_tab_time) >= 0.35:
+                    pydirectinput.keyDown("tab")
+                    time.sleep(0.05)
+                    pydirectinput.keyUp("tab")
+                    last_tab_time = time.time() - t0
+
                 key = tap_cycle[cycle_idx % len(tap_cycle)]
                 cycle_idx += 1
                 pydirectinput.keyDown(key)
