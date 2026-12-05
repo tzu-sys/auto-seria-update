@@ -1,7 +1,7 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "updated_at": "2026-12-05",
-  "changelog": "Hoàn thiện lộ trình Cõi Hư Không (Bước 2 chỉnh D + bấm Shift, Bước 4 đợi 11s + D 2s, Bước 5 đợi 5s, Bước 8 gọn W 1s -> đợi 3s -> Space -> W 1s -> A 0.5s -> W 4s, Bước 10 20s, sau Bước 12 đợi 1s + Shift, Bước 13 giây 5 nhấp Shift, Bước 16 W/A/D liên tục + 20s đầu Tab + đầu 20s cuối W 1s)",
+  "changelog": "Thêm Daily 10: Gửi Bán Vàng (Rút vàng thường Kho -> Gửi Bán x8 -> Nạp lại vàng thường) và Daily 11: Mua Giấy Phép Hạm Đội bằng nhận diện hình ảnh đa tỷ lệ (Săn Bắt x35 & Truy Lùng x28)",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

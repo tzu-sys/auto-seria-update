@@ -107,14 +107,17 @@ COORDS = {
     # --- Trong Ải & Thoát Về Sảnh ---
     "tap_dong_qua": (683, 720),            # Vùng tap an toàn gần đáy để tắt bảng quà/Rank S
 
-    # --- Cửa Hàng & Mua 2 Hộp Tinh Thể Kỳ Dị ---
+    # --- Cửa Hàng & Mua 2 Hộp Tinh Thể Kỳ Dị + Giấy Phép Hạm Đội ---
     "btn_cua_hang": (1155, 86),            # Cửa Hàng ở Sảnh
     "btn_doi_diem": (96, 562),             # Mục [Đổi Điểm] bên trái Cửa Hàng
+    "tab_doi_ham_doi": (836, 125),         # Tab [Đổi Hạm Đội] trong Đổi Điểm
     "hop_the_ky_di_1": (477, 224),         # Ô Hộp Tinh Thể 1
     "hop_the_ki_di_2": (751, 241),         # Ô Hộp Tinh Thể 2
     "btn_tang_hop_the": (1220, 662),       # Dấu [+] tăng số lượng hộp
+    "btn_tang_ve_phep": (1220, 662),       # Dấu [+] tăng số lượng vé Chinh Phạt / Ngục Tối (giống hộp)
     "btn_bam_mua_hop_the": (1118, 736),    # Nút [Mua] hộp
-    "btn_xac_nhan_mua_hop": (891, 524),    # Nút [Xác Nhận] mua hộp
+    "btn_mua_giay_phep": (1118, 736),      # Nút [Mua] giấy phép (giống hộp)
+    "btn_xac_nhan_mua_hop": (891, 524),    # Nút [Xác Nhận] mua hộp / giấy phép
 
     # --- Đổi 8 Chìa Khóa Raid (Túi Đồ -> Mở Hộp) ---
     "mo_hop_tinh_the": (1128, 661),        # Nút [Mở Nhiều] Hộp Tinh Thể (tâm chuẩn)
@@ -153,15 +156,21 @@ COORDS = {
     "btn_thu": (1336, 621),                # Mục Hòm Thư trong Menu
     "btn_nhan_thu": (330, 728),            # Nút [Nhận Toàn Bộ] Thư
     "btn_close_popup": (1258, 226),        # Nút tắt popup nhận thư
-    # 5. Kho (Nạp Vàng & Gộp Đồ Nhanh)
+    # 5. Kho (Nạp Vàng, Rút Vàng & Gộp Đồ Nhanh)
     "btn_kho": (1064, 748),                # Nút Kho ở sảnh
     "btn_nap_vang": (667, 749),            # Nút Nạp Vàng trong Kho
-    "btn_nap_vang_thuong": (820, 360),     # Bấm nạp vàng thường
+    "btn_rut_vang": (860, 752),            # Nút Rút Vàng trong Kho
+    "btn_nap_vang_thuong": (820, 360),     # Bấm nạp/rút vàng thường
     "btn_nap_vang_khoa": (818, 415),       # Bấm nạp vàng khóa
-    "btn_cho_vao": (763, 521),             # Nút Cho Vào
+    "btn_cho_vao": (763, 521),             # Nút Cho Vào / Xác nhận rút
     "btn_cong_don_nhanh": (1243, 749),     # Nút Gộp / Cộng Dồn Nhanh
     "btn_kho_tai_khoan": (758, 75),        # Tab Kho Tài Khoản
     "btn_tat_kho": (946, 411),             # Nút đóng kho
+    # 5b. Gửi Bán Vàng (Menu -> Gửi Bán -> Bán Vàng)
+    "btn_gui_ban": (1235, 401),            # Mục Gửi Bán trong Menu (ESC)
+    "tab_ban_vang": (661, 116),            # Tab/nút Bán Vàng trong Gửi Bán
+    "btn_vang_gui_ban": (1137, 728),       # Nút Vàng Gửi Bán
+    "btn_xac_nhan_ban_vang": (880, 525),   # Nút Xác Nhận Bán Vàng
     # 6. Quà Sổ Tay
     "icon_so_tay": (1301, 252),            # Icon Sổ Tay ở sảnh
     "btn_tui_qua_so_tay": (1282, 325),     # Nút túi quà nhận nhanh
@@ -752,6 +761,42 @@ class SeriaEngineV2:
             cy = bbox[1] + max_loc[1] + tpl.shape[0] // 2
             return True, cx, cy, float(max_val)
         return False, 0, 0, float(max_val)
+
+    def find_template_multiscale(self, tpl_name, bbox=(0, 0, 1366, 768), threshold=0.68, scales=None):
+        """Tìm template đa tỷ lệ (tự co giãn 0.60x -> 1.20x để khớp chuẩn mọi mức DPI/độ phân giải cửa hàng)."""
+        if tpl_name not in self.templates:
+            return False, 0, 0, 0.0, 1.0
+
+        screen = self.capture_screen(bbox=bbox)
+        if screen is None:
+            return False, 0, 0, 0.0, 1.0
+
+        tpl_orig = self.templates[tpl_name]
+        if scales is None:
+            scales = [round(0.60 + 0.04 * i, 2) for i in range(16)]  # 0.60 -> 1.20
+
+        best_val = -1.0
+        best_cx, best_cy = 0, 0
+        best_scale = 1.0
+        sh, sw = screen.shape[:2]
+
+        for sc in scales:
+            tw = max(8, int(tpl_orig.shape[1] * sc))
+            th = max(8, int(tpl_orig.shape[0] * sc))
+            if th >= sh or tw >= sw:
+                continue
+            tpl_s = tpl_orig if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_orig, (tw, th), interpolation=cv2.INTER_AREA if sc < 1.0 else cv2.INTER_CUBIC)
+            res = cv2.matchTemplate(screen, tpl_s, cv2.TM_CCOEFF_NORMED)
+            _, max_val, _, max_loc = cv2.minMaxLoc(res)
+            if max_val > best_val:
+                best_val = float(max_val)
+                best_cx = bbox[0] + max_loc[0] + tw // 2
+                best_cy = bbox[1] + max_loc[1] + th // 2
+                best_scale = sc
+
+        if best_val >= threshold:
+            return True, best_cx, best_cy, best_val, best_scale
+        return False, 0, 0, max(0.0, best_val), best_scale
 
     # --------------------------------------------------------------------------
     # QUÉT POPUP QUẢNG CÁO / THÔNG BÁO Ở SẢNH & TẮT BẰNG DẤU [X]
@@ -2311,6 +2356,142 @@ class SeriaEngineV2:
         self.click_coord("btn_thoat_so", delay=1.6, move_wait=0.25, clicks=1)
         self.log("[OK] Đã nhận Quà Sổ Tay và tắt sổ về sảnh thành công!")
 
+    def run_daily_gui_ban_vang(self, sell_times=8):
+        """
+        DAILY 10: GỬI BÁN VÀNG:
+        1. Rút vàng thường từ Kho -> Thoát về sảnh (B)
+        2. Mở Menu (ESC) -> Gửi Bán -> Chọn tab Bán Vàng (1 lần) -> Lặp 8 lần (Vàng Gửi Bán -> Xác Nhận) -> ESC về sảnh
+        3. Mở lại Kho -> Chỉ nạp lại Vàng Thường còn dư -> Thoát về sảnh (B)
+        """
+        self.log(f"\n--- DAILY 10: GỬI BÁN VÀNG (RÚT KHO -> GỬI BÁN x{sell_times} -> NẠP LẠI VÀNG THƯỜNG) ---")
+        self.force_foreground()
+        time.sleep(0.4)
+
+        # 1. Mở Túi Đồ (B) -> Kho -> Rút Vàng -> Rút Vàng Thường -> Xác Nhận Rút -> Thoát (B)
+        self.log("-> Bước 1: Bấm phím B để mở Túi Đồ...")
+        self.press_key('b', hold=0.18, delay=2.0)
+        self.log("-> Bước 2: Bấm nút [Kho] (1064, 748)...")
+        self.click_coord("btn_kho", delay=2.0, move_wait=0.30, clicks=1)
+        self.log("-> Bước 3: Bấm nút [Rút Vàng] (860, 752)...")
+        self.click_coord("btn_rut_vang", delay=1.6, move_wait=0.28, clicks=1)
+        self.log("-> Bước 4: Bấm [Rút Vàng Thường] (820, 360)...")
+        self.spam_click(COORDS["btn_nap_vang_thuong"][0], COORDS["btn_nap_vang_thuong"][1], count=4, interval=0.22, label="Rút vàng thường")
+        self.log("-> Bước 5: Bấm [Xác Nhận Rút] (763, 521)...")
+        self.click_coord("btn_cho_vao", delay=1.6, move_wait=0.28, clicks=1)
+        time.sleep(0.5)
+        self.log("-> Bước 6: Bấm phím B thoát Túi Đồ & Kho về Sảnh...")
+        self.press_key('b', hold=0.18, delay=1.8)
+
+        # 2. Bấm ESC mở Menu -> Chọn Gửi Bán -> Chọn tab Bán Vàng (1 lần) -> Lặp 8 lần (Vàng Gửi Bán -> Xác Nhận) -> ESC về sảnh
+        self.log("-> Bước 7: Bấm ESC mở Menu...")
+        self.press_esc(delay=1.8)
+        self.log("-> Bước 8: Chọn mục [Gửi Bán] (1235, 401)...")
+        self.click_coord("btn_gui_ban", delay=2.0, move_wait=0.28, clicks=1)
+        self.log("-> Bước 9: Chọn tab [Bán Vàng] (661, 116)...")
+        self.click_coord("tab_ban_vang", delay=1.6, move_wait=0.25, clicks=1)
+
+        for idx in range(1, sell_times + 1):
+            self.check_hotkeys()
+            self.log(f"-> Bước 10 [Lần {idx}/{sell_times}]: Bấm [Vàng Gửi Bán] -> [Xác Nhận Bán Vàng]...")
+            self.click_coord("btn_vang_gui_ban", delay=1.2, move_wait=0.25, clicks=1)
+            self.click_coord("btn_xac_nhan_ban_vang", delay=1.5, move_wait=0.25, clicks=1)
+
+        time.sleep(0.5)
+        self.log("-> Bước 11: Bấm ESC tắt giao diện Gửi Bán về Sảnh...")
+        self.press_esc(delay=1.6)
+
+        # 3. Mở lại Kho -> Chỉ nạp lại Vàng Thường còn dư -> Thoát về sảnh (B)
+        self.log("-> Bước 12: Bấm phím B mở lại Túi Đồ...")
+        self.press_key('b', hold=0.18, delay=2.0)
+        self.log("-> Bước 13: Bấm nút [Kho] (1064, 748)...")
+        self.click_coord("btn_kho", delay=2.0, move_wait=0.30, clicks=1)
+        self.log("-> Bước 14: Bấm nút [Nạp Vàng] (667, 749)...")
+        self.click_coord("btn_nap_vang", delay=1.6, move_wait=0.28, clicks=1)
+        self.log("-> Bước 15: Chỉ bấm [Nạp Vàng Thường] (820, 360)...")
+        self.spam_click(COORDS["btn_nap_vang_thuong"][0], COORDS["btn_nap_vang_thuong"][1], count=4, interval=0.22, label="Nạp lại vàng thường")
+        self.log("-> Bước 16: Bấm [Cho Vào] xác nhận nạp (763, 521)...")
+        self.click_coord("btn_cho_vao", delay=1.6, move_wait=0.28, clicks=1)
+        time.sleep(0.5)
+        self.log("-> Bước 17: Bấm phím B thoát Túi Đồ & Kho về Sảnh...")
+        self.press_key('b', hold=0.18, delay=1.8)
+        self.log(f"[OK] Đã hoàn thành Gửi Bán Vàng (x{sell_times}) & nạp lại vàng thường vào Kho!")
+
+    def _find_and_click_shop_permit(self, tpl_name, label, max_scrolls=6, threshold=0.68):
+        """Tìm thẻ Giấy Phép trong Cửa Hàng bằng nhận diện hình ảnh đa tỷ lệ (tự cuộn chuột xuống nếu chưa thấy) và click chọn."""
+        shop_bbox = (180, 130, 1360, 760)
+        for scroll_idx in range(max_scrolls + 1):
+            self.check_hotkeys()
+            self.force_foreground()
+            found, cx, cy, score, scale = self.find_template_multiscale(tpl_name, bbox=shop_bbox, threshold=threshold)
+            if found:
+                click_y = min(cy + 22, 725)
+                self.log(f"-> [OK] Đã tìm thấy [{label}] tại ({cx}, {click_y}) (độ khớp {score:.2f}, tỷ lệ {scale:.2f}x)!")
+                self.click(cx, click_y, delay=1.4, move_wait=0.25, label=f"Chọn {label}")
+                return True
+
+            if scroll_idx < max_scrolls:
+                self.log(f"-> Chưa thấy [{label}] (score {score:.2f} @ {scale:.2f}x), kéo cuộn xuống tìm lần {scroll_idx + 1}/{max_scrolls}...")
+                self.mouse_drag(start_x=720, start_y=520, end_x=720, end_y=340, steps=12, step_delay=0.02, post_wait=0.25, label="Kéo cuộn Shop")
+                win32api.SetCursorPos((720, 450))
+                pydirectinput.moveTo(720, 450)
+                time.sleep(0.1)
+                for _ in range(3):
+                    self.check_hotkeys()
+                    win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, -120, 0)
+                    time.sleep(0.05)
+                time.sleep(0.55)
+
+        self.log(f"[!] Không tìm thấy [{label}] trong Cửa Hàng Hạm Đội sau {max_scrolls} lần cuộn.")
+        return False
+
+    def run_daily_mua_giay_phep(self, cp_qty=35, nt_qty=28):
+        """
+        DAILY 11: MUA GIẤY PHÉP CHINH PHẠT (Săn Bắt x35) & NGỤC TỐI (Truy Lùng x28):
+        1. Vào Cửa Hàng (1155, 86) -> Đổi Điểm (96, 562) -> Đổi Hạm Đội (836, 125)
+        2. Tìm bằng hình ảnh Giấy Phép Chinh Phạt -> Mua x35 (1221, 666) -> Mua -> Xác Nhận -> ESC 1 lần
+        3. Lướt chuột tìm bằng hình ảnh Giấy Phép Ngục Tối -> Mua x28 (1221, 666) -> Mua -> Xác Nhận -> ESC 2 lần thoát
+        """
+        self.log(f"\n--- DAILY 11: MUA GIẤY PHÉP (CHINH PHẠT x{cp_qty} & NGỤC TỐI x{nt_qty}) ---")
+        self.force_foreground()
+        time.sleep(0.4)
+
+        self.log("-> Bước 1: Mở Cửa Hàng (1155, 86)...")
+        self.click_coord("btn_cua_hang", delay=2.2, move_wait=0.30)
+        self.log("-> Bước 2: Bấm mục [Đổi Điểm] (96, 562)...")
+        self.click_coord("btn_doi_diem", delay=1.8, move_wait=0.28)
+        self.log("-> Bước 3: Bấm tab [Đổi Hạm Đội] (836, 125)...")
+        self.click_coord("tab_doi_ham_doi", delay=1.8, move_wait=0.28)
+
+        # Mua Giấy Phép Chinh Phạt (Giấy Phép Săn Bắt x35)
+        if self._find_and_click_shop_permit("giay_phep_cp", "Giấy Phép Chinh Phạt (Săn Bắt)", max_scrolls=5, threshold=0.68):
+            self.log(f"   + Bấm [+] tăng số lượng Vé Chinh Phạt ({cp_qty} lần) tại (1220, 662)...")
+            self.spam_click(COORDS["btn_tang_ve_phep"][0], COORDS["btn_tang_ve_phep"][1], count=cp_qty, interval=0.06, label="Tăng SL Vé CP")
+            time.sleep(0.35)
+            self.log("   + Bấm [Mua] (1118, 736)...")
+            self.click_coord("btn_mua_giay_phep", delay=1.5, move_wait=0.22)
+            self.log("   + Bấm [Xác Nhận] (891, 524)...")
+            self.click_coord("btn_xac_nhan_mua_hop", delay=1.8, move_wait=0.25)
+            self.log("   + Bấm ESC 1 lần đóng bảng mua Vé Chinh Phạt...")
+            self.press_esc(delay=1.5)
+            time.sleep(0.4)
+
+        # Lướt chuột tìm & Mua Giấy Phép Ngục Tối (Hợp Đồng Truy Lùng x28)
+        if self._find_and_click_shop_permit("giay_phep_nt", "Giấy Phép Ngục Tối (Truy Lùng)", max_scrolls=7, threshold=0.68):
+            self.log(f"   + Bấm [+] tăng số lượng Vé Ngục Tối ({nt_qty} lần) tại (1220, 662)...")
+            self.spam_click(COORDS["btn_tang_ve_phep"][0], COORDS["btn_tang_ve_phep"][1], count=nt_qty, interval=0.06, label="Tăng SL Vé Ngục")
+            time.sleep(0.35)
+            self.log("   + Bấm [Mua] (1118, 736)...")
+            self.click_coord("btn_mua_giay_phep", delay=1.5, move_wait=0.22)
+            self.log("   + Bấm [Xác Nhận] (891, 524)...")
+            self.click_coord("btn_xac_nhan_mua_hop", delay=1.8, move_wait=0.25)
+
+        # Bấm ESC 2 lần để thoát hẳn Cửa Hàng về Sảnh
+        self.log("-> Bấm ESC 2 lần thoát hẳn Cửa Hàng về Sảnh...")
+        time.sleep(0.4)
+        self.press_esc(delay=1.2)
+        self.press_esc(delay=1.6)
+        self.log(f"[OK] Đã hoàn thành Mua Giấy Phép (Chinh Phạt x{cp_qty} & Ngục Tối x{nt_qty})!")
+
 
 # ==============================================================================
 # GIAO DIỆN ĐIỀU KHIỂN TINH GỌN (TKINTER GUI V2)
@@ -2381,6 +2562,8 @@ class AutoSeriaV2App:
             "ve_sap": tk.BooleanVar(value=True),
             "ve_so": tk.BooleanVar(value=True),
             "open_keys": tk.BooleanVar(value=True),
+            "gui_ban_vang": tk.BooleanVar(value=False),
+            "mua_giay_phep": tk.BooleanVar(value=False),
         }
 
         self.test_slot_var = tk.IntVar(value=2)
@@ -2599,6 +2782,8 @@ class AutoSeriaV2App:
         ttk.Checkbutton(daily_card, text="7. Dùng Vé Sạp Bất Ngờ (Túi Đồ -> Chọn bài -> Chia sẻ)", variable=self.daily_opts["ve_sap"]).pack(anchor="w", padx=14, pady=6)
         ttk.Checkbutton(daily_card, text="8. Dùng Vé Số (Vé Mật Thất Lạc 5 vé)", variable=self.daily_opts["ve_so"]).pack(anchor="w", padx=14, pady=6)
         ttk.Checkbutton(daily_card, text="9. Mở Hộp Đổi 8 Chìa Khóa Raid (Túi Đồ -> Mở nhiều -> Đổi chìa)", variable=self.daily_opts["open_keys"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="10. Gửi Bán Vàng (Rút Vàng Thường Kho -> Menu -> Gửi Bán x8)", variable=self.daily_opts["gui_ban_vang"]).pack(anchor="w", padx=14, pady=6)
+        ttk.Checkbutton(daily_card, text="11. Mua Giấy Phép (Săn Bắt x35 & Truy Lùng x28 - Cửa Hàng Hạm Đội)", variable=self.daily_opts["mua_giay_phep"]).pack(anchor="w", padx=14, pady=6)
 
         tk.Label(
             daily_card,
@@ -3161,6 +3346,10 @@ class AutoSeriaV2App:
             if self.daily_opts.get("open_keys", None) and self.daily_opts["open_keys"].get():
                 s_num = self._safe_int(self.test_slot_var, 1)
                 self._execute_character_box_key(s_num, f"Slot {s_num}")
+            if self.daily_opts.get("gui_ban_vang", None) and self.daily_opts["gui_ban_vang"].get():
+                self.engine.run_daily_gui_ban_vang(sell_times=8)
+            if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get():
+                self.engine.run_daily_mua_giay_phep(cp_qty=35, nt_qty=28)
         self._run_in_worker(_do_daily, "Test Daily")
 
     def _run_stage_turns(self, slot_label, stage_label, total_turns, run_once_fn):
@@ -3216,6 +3405,14 @@ class AutoSeriaV2App:
                     self.append_log(f"-> {slot_label}: [Daily] Mở Hộp Đổi Chìa Khóa Raid...")
                     s_num = slot_num if slot_num is not None else 1
                     self._execute_character_box_key(s_num, slot_label)
+            if self.daily_opts.get("gui_ban_vang", None) and self.daily_opts["gui_ban_vang"].get():
+                if self.engine.is_running:
+                    self.append_log(f"-> {slot_label}: [Daily] Gửi Bán Vàng (Rút Kho -> Bán x8)...")
+                    self.engine.run_daily_gui_ban_vang(sell_times=8)
+            if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get():
+                if self.engine.is_running:
+                    self.append_log(f"-> {slot_label}: [Daily] Mua Giấy Phép (Chinh Phạt x35 & Ngục Tối x28)...")
+                    self.engine.run_daily_mua_giay_phep(cp_qty=35, nt_qty=28)
 
     # --------------------------------------------------------------------------
     # CHẠY RIÊNG NHÂN VẬT HIỆN TẠI (ĐANG Ở SẴN SẢNH - KHÔNG ĐỔI SLOT)
@@ -3253,6 +3450,8 @@ class AutoSeriaV2App:
                 if self.daily_opts.get("ve_sap", None) and self.daily_opts["ve_sap"].get(): daily_items.append("Vé Sạp")
                 if self.daily_opts.get("ve_so", None) and self.daily_opts["ve_so"].get(): daily_items.append("Vé Số")
                 if self.daily_opts.get("open_keys", None) and self.daily_opts["open_keys"].get(): daily_items.append("Mở Chìa")
+                if self.daily_opts.get("gui_ban_vang", None) and self.daily_opts["gui_ban_vang"].get(): daily_items.append("Gửi Bán Vàng")
+                if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get(): daily_items.append("Mua Giấy Phép")
                 self.append_log(
                     f"-> Áp dụng cấu hình theo Slot {slot_ref}: "
                     f"CP={self._safe_int(cfg['cp_times'], 0)}, "
