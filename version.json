@@ -1,7 +1,7 @@
 {
-  "version": "1.0.9",
-  "updated_at": "2026-12-05",
-  "changelog": "Thêm Daily 10: Gửi Bán Vàng (Rút vàng thường Kho -> Gửi Bán x8 -> Nạp lại vàng thường) và Daily 11: Mua Giấy Phép Hạm Đội bằng nhận diện hình ảnh đa tỷ lệ (Săn Bắt x35 & Truy Lùng x28)",
+  "version": "1.1.0",
+  "updated_at": "2026-12-06",
+  "changelog": "Full Auto 4 Giai đoạn (CP -> Ngục -> Cõi -> Daily, tự kéo về Slot 1), tự Mua Giấy Phép trước khi đi CP/Ngục (bỏ qua Cõi), sửa lỗi mất click (bỏ ALT dùng AttachThreadInput), mở Menu Chiến Đấu bằng phím Tab (đợi 1.2s), tinh chỉnh Cõi (B4 A 0.75s, B5 D 0.5s, B8.4 A 0.75s), thêm nút Hướng Dẫn (i) & Nhật Ký Cập Nhật (chuông)",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

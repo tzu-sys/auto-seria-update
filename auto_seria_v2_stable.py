@@ -68,6 +68,7 @@ COORDS = {
 
     # --- Tọa độ Slot Nhân Vật ---
     "slot_1": (216, 172),                  # Slot 1 (Đầu danh sách)
+    "slot_char_1": (181, 167),             # Slot 1 sau khi kéo danh sách lên trên cùng
     "slot_2": (208, 264),                  # Slot 2 (VỊ TRÍ THAY THẾ: Bấm vào đây để lần lượt đổi sang 2, 3, 4, 5, 6, 7)
     "slot_3": (214, 369),                  # Slot 3 (Trang trên)
     "slot_4": (207, 469),                  # Slot 4 (Trang trên)
@@ -284,28 +285,52 @@ class SeriaEngineV2:
             return None
 
     def force_foreground(self):
+        """
+        Kéo cửa sổ game lên trên cùng bằng AttachThreadInput (TUYỆT ĐỐI KHÔNG bấm phím ALT
+        để tránh khóa/ẩn con trỏ chuột trong Crystal of Atlan). Tự tìm lại cửa sổ nếu mất handle.
+        """
         if not self.game_hwnd or not win32gui.IsWindow(self.game_hwnd):
-            return
+            self.lock_game_window()
+            if not self.game_hwnd or not win32gui.IsWindow(self.game_hwnd):
+                return
         try:
             cur_fg = win32gui.GetForegroundWindow()
             if cur_fg == self.game_hwnd:
                 return
 
-            # Nhả Foreground Lock của Windows bằng cách giả lập phím ALT
-            try:
-                win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
-                win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
-            except Exception:
-                pass
-
             if win32gui.IsIconic(self.game_hwnd):
                 win32gui.ShowWindow(self.game_hwnd, win32con.SW_RESTORE)
+                time.sleep(0.15)
 
-            win32gui.BringWindowToTop(self.game_hwnd)
-            win32gui.SetForegroundWindow(self.game_hwnd)
+            user32 = ctypes.windll.user32
+            cur_tid = win32api.GetCurrentThreadId()
+            fg_tid = win32process.GetWindowThreadProcessId(cur_fg)[0] if cur_fg else 0
+            game_tid = win32process.GetWindowThreadProcessId(self.game_hwnd)[0]
+
+            attached_fg = False
+            attached_game = False
+            try:
+                if fg_tid and fg_tid != cur_tid:
+                    attached_fg = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+                if game_tid and game_tid != cur_tid and game_tid != fg_tid:
+                    attached_game = bool(user32.AttachThreadInput(cur_tid, game_tid, True))
+
+                win32gui.BringWindowToTop(self.game_hwnd)
+                win32gui.ShowWindow(self.game_hwnd, win32con.SW_SHOW)
+                win32gui.SetForegroundWindow(self.game_hwnd)
+            finally:
+                if attached_game:
+                    user32.AttachThreadInput(cur_tid, game_tid, False)
+                if attached_fg:
+                    user32.AttachThreadInput(cur_tid, fg_tid, False)
+
             time.sleep(0.10)
         except Exception:
-            pass
+            try:
+                win32gui.BringWindowToTop(self.game_hwnd)
+                win32gui.SetForegroundWindow(self.game_hwnd)
+            except Exception:
+                pass
 
     def activate_game_input(self):
         """Kích hoạt và click mồi vào sảnh để game bắt chuột & focus 100% trước khi chạy."""
@@ -944,6 +969,47 @@ class SeriaEngineV2:
         self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
         self.check_and_close_popups()
 
+    def return_to_slot_1(self, from_screen="lobby", drag_count=3):
+        """
+        Đang ở bất kỳ slot nào: Mở màn Chọn Nhân Vật -> nắm giữ chuột kéo xuống (cuộn danh sách lên đầu)
+        -> đợi 2.0s ổn định -> bấm tọa độ slot_char_1 (181, 167) -> bấm [VÀO GAME] vào Sảnh Slot 1.
+        """
+        self.log("\n=== [QUAY VỀ SLOT 1 (KÉO DANH SÁCH LÊN ĐẦU)] ===")
+
+        if from_screen == "lobby":
+            self.open_char_select_from_lobby()
+        elif from_screen == "dungeon":
+            self.open_char_select_from_dungeon()
+        else:
+            self.log("-> Đang ở sẵn màn hình Chọn Nhân Vật.")
+
+        # Nắm giữ chuột trái kéo xuống trên cột danh sách nhân vật để đẩy danh sách lên trên cùng
+        for i in range(1, drag_count + 1):
+            self.check_hotkeys()
+            self.mouse_drag(
+                185, 190, 185, 690,
+                steps=18,
+                step_delay=0.015,
+                post_wait=0.35,
+                label=f"Kéo danh sách NV xuống -> lên đầu ({i}/{drag_count})"
+            )
+
+        self.log("-> Đợi 2.0s ổn định danh sách nhân vật...")
+        self.check_hotkeys()
+        time.sleep(2.0)
+
+        # Bấm chọn Slot 1 chuẩn theo tọa độ slot_char_1 (181, 167)
+        x, y = COORDS["slot_char_1"]
+        self.click(x, y, delay=1.2, move_wait=0.28, label="Chọn Slot 1 (slot_char_1)")
+
+        # Bấm [VÀO GAME] vào Sảnh cho Slot 1
+        self.click_coord("btn_vao_game", delay=7.5, move_wait=0.25, clicks=2)
+        self.log("[OK] Đã chọn Slot 1 và đang tải vào Sảnh (chờ 5.5s ổn định sảnh)...")
+        time.sleep(5.5)
+        self.force_foreground()
+        self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+        self.check_and_close_popups()
+
     def reload_current_char_to_lobby(self):
         """Thoát ải về sảnh bằng cách re-login trực tiếp nhân vật hiện tại (không bấm slot)."""
         self.log("\n-> Thoát về sảnh: Bấm [VÀO GAME] ngay nhân vật đang đứng sẵn (BỎ CHỌN SLOT)...")
@@ -1103,7 +1169,9 @@ class SeriaEngineV2:
         return False
 
     def _open_chinh_phat_team(self):
-        self.click_coord("btn_menu_chien_dau", delay=1.8, move_wait=0.30)
+        self.log("-> Đợi 1.2s ổn định rồi bấm phím [Tab] mở Menu Chiến Đấu...")
+        time.sleep(1.2)
+        self.press_key('tab', hold=0.15, delay=1.8)
         self.click_coord("btn_khieu_chien", delay=1.7, move_wait=0.28)
         self.click_coord("tab_chinh_phat_gioi_han", delay=1.6, move_wait=0.28)
         self.click_coord("tab_boss_3", delay=1.6, move_wait=0.28)
@@ -1111,7 +1179,9 @@ class SeriaEngineV2:
         self.click_coord("btn_lap_doi_chinh_phat", delay=2.0, move_wait=0.32)
 
     def _open_nguc_toi_team(self):
-        self.click_coord("btn_menu_chien_dau", delay=1.8, move_wait=0.30)
+        self.log("-> Đợi 1.2s ổn định rồi bấm phím [Tab] mở Menu Chiến Đấu...")
+        time.sleep(1.2)
+        self.press_key('tab', hold=0.15, delay=1.8)
         self.click_coord("tab_tham_hiem", delay=1.7, move_wait=0.28)
         self.click_coord("btn_nhan_doi_qua_nguc", delay=1.5, move_wait=0.28)
         self.click_coord("btn_khieu_chien_nhom", delay=2.0, move_wait=0.32)
@@ -1120,8 +1190,9 @@ class SeriaEngineV2:
         """Mở sảnh lập đội Cõi Hư Không (Khe Nứt)."""
         self.log("-> Bấm nhẹ phím [Shift] 1 lần trước khi mở menu chọn ải Cõi Hư Không...")
         self.press_key('shift', hold=0.1, delay=0.5)
-        self.log("-> Bấm Menu Chiến Đấu ở sảnh...")
-        self.click_coord("btn_menu_chien_dau", delay=1.8, move_wait=0.30)
+        self.log("-> Đợi 1.2s ổn định rồi bấm phím [Tab] mở Menu Chiến Đấu...")
+        time.sleep(1.2)
+        self.press_key('tab', hold=0.15, delay=1.8)
         self.log("-> Bấm Khiêu Chiến...")
         self.click_coord("btn_khieu_chien", delay=1.7, move_wait=0.28)
         self.log("-> Chọn Tab Cõi Hư Không (147, 364)...")
@@ -1256,24 +1327,24 @@ class SeriaEngineV2:
         self.press_key('v', hold=0.18, delay=1.5)
 
         # 3. Bước 4 (Tổng 19.0s):
-        #    - 0.0s -> 2.0s: Giữ W + Shift (giây 1.0 -> 1.25 nhấp nhẹ A 0.25s)
+        #    - 0.0s -> 2.0s: Giữ W + Shift (giây 1.0 -> 1.75 nhấp nhẹ A 0.75s)
         #    - 2.0s -> 13.0s: Thả phím -> Bấm nhẹ Shift 1 cái -> Đợi 11.0s
         #    - 13.0s -> 16.0s: Giữ Shift 3.0s để khởi động ván bay
         #    - 16.0s -> 19.0s: Bo góc phải W + Shift + D (2.0s) -> bấm nhẹ Space (0.2s) -> đi thẳng W + Shift thêm 0.8s đến hết 19.0s
-        self.log(f"-> Bắt đầu Bước 4 (Tổng {sprint_to_mob_seconds:.1f}s): 0-2s chạy [W+Shift] (giây 1 nhấp [A]) -> bấm nhẹ [Shift] đợi 11s -> giữ [Shift] 3s -> bo phải [D] ({steer_d_seconds:.1f}s) -> bấm nhẹ [Space] -> đi thẳng đến hết {sprint_to_mob_seconds:.1f}s...")
+        self.log(f"-> Bắt đầu Bước 4 (Tổng {sprint_to_mob_seconds:.1f}s): 0-2s chạy [W+Shift] (giây 1 nhấp [A] 0.75s) -> bấm nhẹ [Shift] đợi 11s -> giữ [Shift] 3s -> bo phải [D] ({steer_d_seconds:.1f}s) -> bấm nhẹ [Space] -> đi thẳng đến hết {sprint_to_mob_seconds:.1f}s...")
         t0 = time.time()
         pydirectinput.keyDown("w")
         pydirectinput.keyDown("shift")
         try:
-            # Chặng 4a: 0.0s -> 2.0s (tại 1.0s -> 1.25s nhấp nhẹ A)
+            # Chặng 4a: 0.0s -> 2.0s (tại 1.0s -> 1.75s nhấp nhẹ A 0.75s)
             steered_a = False
             while time.time() - t0 < 2.0:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
-                if 1.0 <= elapsed < 1.25 and not steered_a:
+                if 1.0 <= elapsed < 1.75 and not steered_a:
                     pydirectinput.keyDown("a")
                     steered_a = True
-                elif elapsed >= 1.25 and steered_a:
+                elif elapsed >= 1.75 and steered_a:
                     pydirectinput.keyUp("a")
                     steered_a = False
                 time.sleep(0.05)
@@ -1337,12 +1408,17 @@ class SeriaEngineV2:
             self.check_hotkeys()
             time.sleep(0.5)
 
-        # 5. Đợi 5.0s ổn định -> Giữ Shift khởi động ván -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 10.0s
+        # 5. Đợi 5.0s ổn định -> Bấm D 0.5s -> Giữ Shift 3.0s khởi động ván -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 10.0s
         self.log("-> Đợi thêm 5.0s ổn định vị trí...")
         t_wait_stab = time.time()
         while time.time() - t_wait_stab < 5.0:
             self.check_hotkeys()
             time.sleep(0.2)
+        self.log("-> Bấm giữ [D] 0.5s trước khi bật ván...")
+        pydirectinput.keyDown("d")
+        time.sleep(0.5)
+        pydirectinput.keyUp("d")
+        time.sleep(0.1)
         self.activate_hoverboard(hold_seconds=3.0)
         self.log("-> Bấm phím [Space]...")
         self.press_key('space', hold=0.2, delay=0.1)
@@ -1363,8 +1439,8 @@ class SeriaEngineV2:
         # 8. (Đã bỏ Bước 7 & Bước 8b):
         #    8.1: Giữ W đi thẳng 1.0s -> 8.2: Đợi 3.0s
         #    8.3: Bấm Space (0.2s) -> Giữ W bay thẳng 1.0s
-        #    8.4: Nhấp giữ A 0.5s -> Tiếp tục giữ W bay thẳng 4.0s vào sảnh Boss 1 -> Sang Bước 9
-        self.log("-> [Bước 8] W 1.0s -> Đợi 3.0s -> Space -> Bay thẳng W 1.0s -> Nhấp A 0.5s -> Bay thẳng W 4.0s vào Boss 1...")
+        #    8.4: Nhấp giữ A 0.75s -> Tiếp tục giữ W bay thẳng 4.0s vào sảnh Boss 1 -> Sang Bước 9
+        self.log("-> [Bước 8] W 1.0s -> Đợi 3.0s -> Space -> Bay thẳng W 1.0s -> Nhấp A 0.75s -> Bay thẳng W 4.0s vào Boss 1...")
         try:
             # 8.1: Giữ W đi thẳng 1.0s
             pydirectinput.keyDown("w")
@@ -1394,11 +1470,11 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 time.sleep(0.05)
 
-            # 8.4: Nhấp giữ A 0.5s rồi tiếp tục giữ W bay thẳng 4.0s vào Boss 1
-            self.log("-> [Bước 8] Nhấp giữ [A] 0.5s -> Tiếp tục giữ [W] bay thẳng 4.0s vào Boss 1...")
+            # 8.4: Nhấp giữ A 0.75s rồi tiếp tục giữ W bay thẳng 4.0s vào Boss 1
+            self.log("-> [Bước 8] Nhấp giữ [A] 0.75s -> Tiếp tục giữ [W] bay thẳng 4.0s vào Boss 1...")
             pydirectinput.keyDown("a")
             t_a = time.time()
-            while time.time() - t_a < 0.5:
+            while time.time() - t_a < 0.75:
                 self.check_hotkeys()
                 time.sleep(0.05)
             pydirectinput.keyUp("a")
@@ -2497,15 +2573,27 @@ class SeriaEngineV2:
 # GIAO DIỆN ĐIỀU KHIỂN TINH GỌN (TKINTER GUI V2)
 # ==============================================================================
 class AutoSeriaV2App:
+    def get_version_info(self):
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        candidates = [
+            os.path.join(base_dir, "version.json"),
+            os.path.join(os.path.dirname(base_dir), "version.json"),
+        ]
+        for v_path in candidates:
+            if os.path.exists(v_path):
+                try:
+                    with open(v_path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                        return {
+                            "version": data.get("version", "1.1.0"),
+                            "changelog": data.get("changelog", ""),
+                        }
+                except Exception:
+                    pass
+        return {"version": "1.1.0", "changelog": ""}
+
     def get_app_version(self):
-        v_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.json")
-        if os.path.exists(v_path):
-            try:
-                with open(v_path, "r", encoding="utf-8") as f:
-                    return json.load(f).get("version", "1.0.3")
-            except Exception:
-                pass
-        return "1.0.3"
+        return self.get_version_info().get("version", "1.1.0")
 
     def __init__(self, root):
         self.root = root
@@ -2611,7 +2699,41 @@ class AutoSeriaV2App:
             font=("Segoe UI", 11, "bold"),
             fg="#38bdf8",
             bg="#1e293b",
-        ).pack(side="left", padx=12, pady=8)
+        ).pack(side="left", padx=(12, 4), pady=8)
+
+        btn_guide = tk.Button(
+            header,
+            text="ⓘ",
+            font=("Segoe UI", 11, "bold"),
+            fg="#e0f2fe",
+            bg="#0284c7",
+            activebackground="#0369a1",
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            padx=6,
+            pady=0,
+            cursor="hand2",
+            command=self.show_user_guide,
+        )
+        btn_guide.pack(side="left", padx=4, pady=8)
+
+        self.btn_changelog = tk.Button(
+            header,
+            text="🔔",
+            font=("Segoe UI", 10, "bold"),
+            fg="#fef3c7",
+            bg="#d97706",
+            activebackground="#b45309",
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            padx=6,
+            pady=1,
+            cursor="hand2",
+            command=self.show_changelog,
+        )
+        self.btn_changelog.pack(side="left", padx=2, pady=8)
 
         status_lbl = tk.Label(
             header,
@@ -2721,6 +2843,7 @@ class AutoSeriaV2App:
         ttk.Label(test_row1, text="Slot test:", font=("Segoe UI", 8, "bold")).pack(side="left", padx=3)
         ttk.Spinbox(test_row1, from_=1, to=12, textvariable=self.test_slot_var, width=4).pack(side="left", padx=3)
         ttk.Button(test_row1, text="▶ Đổi NV (Thay Thế)", command=lambda: self.run_test_switch(is_direct=False)).pack(side="left", padx=4, fill="x", expand=True)
+        ttk.Button(test_row1, text="⬆ Test Về Slot 1", command=self.run_test_return_slot_1).pack(side="left", padx=4, fill="x", expand=True)
 
         test_row2 = ttk.Frame(test_frame)
         test_row2.pack(fill="x", padx=5, pady=3)
@@ -2913,6 +3036,188 @@ class AutoSeriaV2App:
 
         self.log_txt = scrolledtext.ScrolledText(log_frame, height=10, bg="#0f172a", fg="#f8fafc", font=("Consolas", 8))
         self.log_txt.pack(fill="both", expand=True, padx=4, pady=4)
+
+    def show_user_guide(self):
+        """Hiển thị cửa sổ Hướng Dẫn Sử Dụng chi tiết cho người mới."""
+        if getattr(self, "_guide_win", None) is not None and self._guide_win.winfo_exists():
+            self._guide_win.lift()
+            self._guide_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._guide_win = win
+        win.title(f"Hướng Dẫn Sử Dụng AutoCOA (v{self.app_version})")
+        win.geometry("620x640")
+        win.minsize(520, 480)
+        win.configure(bg="#0f172a")
+
+        hdr = tk.Frame(win, bg="#1e293b", height=42)
+        hdr.pack(fill="x", side="top")
+        tk.Label(
+            hdr,
+            text="ⓘ  HƯỚNG DẪN SỬ DỤNG AUTOCOA CHO NGƯỜI MỚI (A → Z)",
+            font=("Segoe UI", 10, "bold"),
+            fg="#38bdf8",
+            bg="#1e293b",
+        ).pack(side="left", padx=12, pady=10)
+
+        guide_text = scrolledtext.ScrolledText(
+            win,
+            wrap="word",
+            bg="#0f172a",
+            fg="#e2e8f0",
+            font=("Segoe UI", 9),
+            padx=14,
+            pady=10,
+            relief="flat",
+            borderwidth=0,
+        )
+        guide_text.pack(fill="both", expand=True, padx=6, pady=(6, 4))
+
+        content = (
+            "1. CHUẨN BỊ TRONG GAME (BẮT BUỘC TRƯỚC KHI CHẠY)\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "• Mở game Crystal of Atlan ở chế độ Cửa Sổ độ phân giải 1366x768.\n"
+            "• Cài đặt giao diện điều khiển trong game về chế độ Mobile (nút chuẩn 1366x768).\n"
+            "• Đưa nhân vật đứng sẵn tại Sảnh Chính (đóng hết các bảng sự kiện/popup).\n"
+            "• Mở Tool AutoCOA → bấm nút [📌 Ghim Game] để tool tự kéo game về góc (0, 0).\n"
+            "• Không thu nhỏ (minimize) cửa sổ game và không che khuất cửa sổ game.\n\n"
+            "2. CÀI ĐẶT NHANH TRÊN 3 TAB CỦA TOOL\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "▶ Tab 1 [⚙ Cấu Hình & Chạy]:\n"
+            "  • Tổng NV: Nhập ĐÚNG tổng số nhân vật thực tế trên tài khoản (VD: acc 12 con nhập 12, acc 7 con nhập 7).\n"
+            "  • Từ NV: Slot muốn bắt đầu chạy (bình thường để 1).\n"
+            "  • Đang ở sẵn Sảnh con này: Tick chọn nếu nhân vật bắt đầu đang đứng sẵn trong Sảnh (tool sẽ chạy luôn không đổi NV ở con đầu).\n"
+            "  • Tốc độ: Khuyên dùng [⚖ Chuẩn (1.0x)]. Máy mạnh có thể chọn [⚡ Nhanh (0.75x)]; mạng/máy hơi chậm chọn [🛡 Chậm (1.30x)].\n"
+            "  • Bảng 12 Slot: Tick [Bật] cho các slot muốn chạy; tick [CP] (Chinh Phạt), [Ngục] (Ngục Tối), [Cõi] (Cõi Hư Không), [Daily] và chỉnh số lượt [SL].\n\n"
+            "▶ Tab 2 [🎁 Tùy Chọn Daily]:\n"
+            "  • Tick các mục muốn làm: Phúc Lợi, Pin, Hạm Đội, Thư, Kho, Sổ Tay, Vé Sạp, Vé Số (5 vé), Mở Hộp/Chìa, Gửi Bán Vàng (x8), Mua Giấy Phép.\n"
+            "  • Lưu ý thông minh: Nếu tick mục [11. Mua Giấy Phép], tool sẽ tự mua Giấy Phép Săn Bắt (x35) & Hợp Đồng Truy Lùng (x28) TRƯỚC KHI đi Chinh Phạt / Ngục Tối (chỉ mua 1 lần duy nhất cho mỗi nhân vật, không mua khi đi Cõi và không mua lặp lại ở cuối Daily).\n\n"
+            "▶ Tab 3 [💎 Hộp Tinh Thể & Chìa]:\n"
+            "  • Chọn loại Hộp cần mua (Hộp 1 / Hộp 2 / Cả 2 / Tắt), tick [Đổi] và nhập số lần mở cho từng chìa (L8, T8, S8, H4, K8, D8, Q8, V8).\n\n"
+            "3. QUY TRÌNH CHẠY TỰ ĐỘNG KHI BẤM [🚀 BẮT ĐẦU]\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "Tool chạy lần lượt theo 4 giai đoạn nối tiếp (giai đoạn nào không bật sẽ tự bỏ qua):\n"
+            "  • Giai đoạn 1 — CHINH PHẠT: Chạy từ Slot bắt đầu → Slot cuối.\n"
+            "  • Giai đoạn 2 — NGỤC TỐI: Tự quay về Slot 1 → chạy toàn bộ NV bật Ngục.\n"
+            "  • Giai đoạn 3 — CÕI HƯ KHÔNG: Tự quay về Slot 1 → chạy toàn bộ NV bật Cõi.\n"
+            "  • Giai đoạn 4 — DAILY TỔNG HỢP: Tự quay về Slot 1 → chạy Daily toàn bộ NV.\n"
+            "• Nút [⚡ CHẠY NV HIỆN TẠI]: Chỉ chạy gộp cho duy nhất nhân vật đang đứng ở Sảnh (không đổi nhân vật).\n"
+            "• Cơ chế lọc 4 Bot: Khi ghép ải dưới 4 người, tool tự bấm Từ Chối, chờ 6s ghép lại và giữ nguyên lượt (không mất lượt).\n\n"
+            "4. PHÍM TẮT & CÁCH CHẠY TIẾP KHI GẶP SỰ CỐ\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "• Phím [F5]: Tạm dừng / Tiếp tục.\n"
+            "• Phím [F12]: Dừng khẩn cấp ngay lập tức (dùng được cả khi đang chạy hoặc đang tạm dừng).\n"
+            "• Không di chuyển chuột hay bấm phím khi tool đang chạy (muốn thao tác tay hãy bấm F5 trước).\n"
+            "• Ví dụ đang đi Ngục Tối tới Slot 8 bị lỗi và muốn chạy tiếp:\n"
+            "  1) Bấm F12 dừng tool.\n"
+            "  2) Tắt cột [CP] (vì đã chạy xong), giữ bật [Ngục], [Cõi], [Daily].\n"
+            "  3) Đổi [Từ NV] thành 8, tick [Đang ở sẵn Sảnh con này] (nếu đang ở Slot 8).\n"
+            "  4) Bấm [🚀 BẮT ĐẦU] → Tool chạy tiếp Ngục từ Slot 8 → 12, sau đó tự quay về Slot 1 chạy đủ Cõi và Daily cho toàn bộ nhân vật!\n"
+        )
+        guide_text.insert("1.0", content)
+        guide_text.configure(state="disabled")
+
+        btn_close = tk.Button(
+            win,
+            text="Đóng hướng dẫn",
+            font=("Segoe UI", 9, "bold"),
+            bg="#2563eb",
+            fg="white",
+            padx=16,
+            pady=5,
+            relief="flat",
+            cursor="hand2",
+            command=win.destroy,
+        )
+        btn_close.pack(pady=(2, 10))
+
+    def show_changelog(self):
+        """Hiển thị cửa sổ Nhật Ký Cập Nhật (Có Gì Mới) theo phiên bản."""
+        if getattr(self, "_changelog_win", None) is not None and self._changelog_win.winfo_exists():
+            self._changelog_win.lift()
+            self._changelog_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._changelog_win = win
+        win.title(f"Có Gì Mới - AutoCOA (v{self.app_version})")
+        win.geometry("580x540")
+        win.minsize(480, 400)
+        win.configure(bg="#0f172a")
+
+        hdr = tk.Frame(win, bg="#1e293b", height=42)
+        hdr.pack(fill="x", side="top")
+        tk.Label(
+            hdr,
+            text=f"🔔  NHẬT KÝ CẬP NHẬT — AUTOCOA v{self.app_version}",
+            font=("Segoe UI", 10, "bold"),
+            fg="#fbbf24",
+            bg="#1e293b",
+        ).pack(side="left", padx=12, pady=10)
+
+        log_box = scrolledtext.ScrolledText(
+            win,
+            wrap="word",
+            bg="#0f172a",
+            fg="#e2e8f0",
+            font=("Segoe UI", 9),
+            padx=14,
+            pady=10,
+            relief="flat",
+            borderwidth=0,
+        )
+        log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
+
+        v_info = self.get_version_info()
+        live_note = str(v_info.get("changelog", "")).strip()
+        live_header = ""
+        if live_note:
+            live_header = (
+                f"★ GHI CHÚ BẢN HIỆN TẠI (v{v_info.get('version', self.app_version)})\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"• {live_note}\n\n"
+            )
+
+        history = (
+            "📌 PHIÊN BẢN v1.1.0 (Mới nhất)\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "• Đổi quy trình Full Auto sang 4 Giai đoạn nối tiếp:\n"
+            "  Chinh Phạt (cả 12 NV) → Quay về Slot 1 → Ngục Tối → Quay về Slot 1 → Cõi Hư Không → Quay về Slot 1 → Daily.\n"
+            "• Thêm cơ chế tự kéo danh sách nhân vật về đầu & quay về Sảnh Slot 1 (kèm nút [⬆ Test Về Slot 1]).\n"
+            "• Nâng cấp thông minh [Từ NV]: Giai đoạn đầu chạy tiếp từ con đang dở khi lỗi, các giai đoạn sau tự chạy đủ từ Slot 1.\n"
+            "• Tự động đưa [Mua Giấy Phép] lên chạy đầu tiên trước khi đi Chinh Phạt / Ngục Tối (chỉ mua 1 lần/NV, không mua khi đi Cõi).\n"
+            "• Sửa triệt để lỗi mất click sau 5–6 nhân vật (bỏ bấm phím ALT trong force_foreground, thay bằng AttachThreadInput chuẩn Windows).\n"
+            "• Chuyển thao tác mở Menu Chiến Đấu sang phím [Tab] (đợi 1.2s ổn định trước khi bấm).\n"
+            "• Tinh chỉnh lộ trình Cõi Hư Không (Bước 4 A 0.75s, Bước 5 D 0.5s trước khi bật ván, Bước 8.4 A 0.75s).\n"
+            "• Thêm nút [ⓘ] Hướng Dẫn Sử Dụng cho người mới và nút [🔔] Nhật Ký Cập Nhật.\n\n"
+            "📌 PHIÊN BẢN v1.0.9\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "• Hoàn thiện Daily 11: Tự nhận diện & Mua Giấy Phép Săn Bắt (x35) + Hợp Đồng Truy Lùng (x28) trong Cửa Hàng Hạm Đội.\n"
+            "• Chuẩn hóa tọa độ nút [+] (1220, 662) và nút [Mua] (1118, 736).\n\n"
+            "📌 PHIÊN BẢN v1.0.8\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            "• Thêm Daily 10: Gửi Bán Vàng (Rút Vàng Thường Kho → Gửi Bán x8 → Nạp lại Vàng Thường vào Kho).\n"
+            "• Chuẩn hóa phím tắt: [F5] Tạm dừng/Tiếp tục, [F12] Dừng khẩn cấp (dùng được cả khi đang Pause).\n"
+            "• Tích hợp cột [Cõi] vào bảng 12 nhân vật và đồng bộ cơ chế lọc 4 Bot.\n"
+        )
+
+        log_box.insert("1.0", live_header + history)
+        log_box.configure(state="disabled")
+
+        btn_close = tk.Button(
+            win,
+            text="Đóng",
+            font=("Segoe UI", 9, "bold"),
+            bg="#d97706",
+            fg="white",
+            padx=18,
+            pady=5,
+            relief="flat",
+            cursor="hand2",
+            command=win.destroy,
+        )
+        btn_close.pack(pady=(2, 10))
 
     def append_log(self, text):
         def _append():
@@ -3259,6 +3564,12 @@ class AutoSeriaV2App:
             f"Test Đổi Slot {slot} ({mode_str})"
         )
 
+    def run_test_return_slot_1(self):
+        self._run_in_worker(
+            lambda: self.engine.return_to_slot_1(from_screen="lobby", drag_count=3),
+            "Test Quay Về Slot 1 (Kéo lên đầu -> Vào Sảnh)"
+        )
+
     def run_test_relogin(self):
         self._run_in_worker(self.engine.exit_dungeon_to_lobby, "Thoát Ải Về Sảnh (Giữ Đúng NV Hiện Tại)")
 
@@ -3364,26 +3675,64 @@ class AutoSeriaV2App:
                 self.append_log(f"-> [Giữ nguyên lượt {current_turn}/{total_turns}] Chưa ghép được 4 Bot, vào lại lượt này...")
                 time.sleep(1.0)
 
-    def _execute_character_plan(self, slot_label, cfg, slot_num=None):
-        """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Cõi Hư Không, Daily (bao gồm Vé Sạp, Vé Số, Mở Chìa)."""
-        # 1. Đi Chinh Phạt (nếu tick chọn)
-        if cfg["do_cp"].get():
-            cp_times = self._safe_int(cfg["cp_times"], 0)
-            self._run_stage_turns(slot_label, "Chinh Phạt", cp_times, self.engine.run_chinh_phat_once)
+    def _slot_has_phase_task(self, cfg, phase_key):
+        """Kiểm tra 1 slot có đang bật và có tác vụ cho giai đoạn `phase_key` hay không."""
+        if not cfg or not cfg["enabled"].get():
+            return False
+        if phase_key == "cp":
+            return bool(cfg["do_cp"].get() and self._safe_int(cfg["cp_times"], 0) > 0)
+        if phase_key == "nt":
+            return bool(cfg["do_nt"].get() and self._safe_int(cfg["nt_times"], 0) > 0)
+        if phase_key == "chk":
+            return bool(cfg.get("do_chk", None) and cfg["do_chk"].get() and self._safe_int(cfg["chk_times"], 0) > 0)
+        if phase_key == "daily":
+            return bool(cfg["do_daily"].get())
+        return False
 
-        # 2. Đi Ngục Tối (nếu tick chọn)
-        if cfg["do_nt"].get():
-            nt_times = self._safe_int(cfg["nt_times"], 0)
-            self._run_stage_turns(slot_label, "Ngục Tối", nt_times, self.engine.run_nguc_toi_once)
+    def _maybe_buy_permits_once(self, slot_label, slot_num, bought_permit_slots, reason="Đi Ải"):
+        """Mua Giấy Phép (Chinh Phạt x35 & Ngục Tối x28) tối đa 1 lần duy nhất cho mỗi nhân vật nếu mục này đang bật."""
+        if not self.engine.is_running:
+            return
+        if not (self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get()):
+            return
+        s_key = slot_num if slot_num is not None else 1
+        if bought_permit_slots is not None and s_key in bought_permit_slots:
+            return
+        self.append_log(f"-> {slot_label}: [Mua Giấy Phép - {reason}] Mua Chinh Phạt x35 & Ngục Tối x28 (1 lần duy nhất)...")
+        self.engine.run_daily_mua_giay_phep(cp_qty=35, nt_qty=28)
+        if bought_permit_slots is not None:
+            bought_permit_slots.add(s_key)
 
-        # 3. Đi Cõi Hư Không (nếu tick chọn)
-        if cfg.get("do_chk", None) and cfg["do_chk"].get():
-            chk_times = self._safe_int(cfg["chk_times"], 0)
-            self._run_stage_turns(slot_label, "Cõi Hư Không", chk_times, self.engine.run_coi_hu_khong_once)
+    def _execute_character_phase(self, slot_label, cfg, phase_key, slot_num=None, bought_permit_slots=None):
+        """Thực thi DUY NHẤT 1 giai đoạn (cp / nt / chk / daily) cho nhân vật hiện tại."""
+        if not self.engine.is_running:
+            return
 
-        # 4. Làm Daily (nếu tick chọn: Phúc lợi, Pin, Hạm đội, Thư, Kho, Sổ tay, Vé Sạp, Vé Số, Mở Chìa)
-        if cfg["do_daily"].get():
-            if not self.engine.is_running:
+        if phase_key == "cp":
+            if cfg["do_cp"].get():
+                cp_times = self._safe_int(cfg["cp_times"], 0)
+                if cp_times > 0:
+                    self._maybe_buy_permits_once(slot_label, slot_num, bought_permit_slots, reason="Trước Chinh Phạt")
+                    self._run_stage_turns(slot_label, "Chinh Phạt", cp_times, self.engine.run_chinh_phat_once)
+            return
+
+        if phase_key == "nt":
+            if cfg["do_nt"].get():
+                nt_times = self._safe_int(cfg["nt_times"], 0)
+                if nt_times > 0:
+                    self._maybe_buy_permits_once(slot_label, slot_num, bought_permit_slots, reason="Trước Ngục Tối")
+                    self._run_stage_turns(slot_label, "Ngục Tối", nt_times, self.engine.run_nguc_toi_once)
+            return
+
+        if phase_key == "chk":
+            # Cõi Hư Không không cần vé -> không mua giấy phép trước khi đi Cõi
+            if cfg.get("do_chk", None) and cfg["do_chk"].get():
+                chk_times = self._safe_int(cfg["chk_times"], 0)
+                self._run_stage_turns(slot_label, "Cõi Hư Không", chk_times, self.engine.run_coi_hu_khong_once)
+            return
+
+        if phase_key == "daily":
+            if not cfg["do_daily"].get():
                 return
             self.append_log(f"-> {slot_label}: Thực hiện chuỗi Daily tổng hợp...")
             if self.daily_opts["phuc_loi"].get(): self.engine.run_daily_phuc_loi()
@@ -3410,9 +3759,21 @@ class AutoSeriaV2App:
                     self.append_log(f"-> {slot_label}: [Daily] Gửi Bán Vàng (Rút Kho -> Bán x8)...")
                     self.engine.run_daily_gui_ban_vang(sell_times=8)
             if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get():
-                if self.engine.is_running:
-                    self.append_log(f"-> {slot_label}: [Daily] Mua Giấy Phép (Chinh Phạt x35 & Ngục Tối x28)...")
-                    self.engine.run_daily_mua_giay_phep(cp_qty=35, nt_qty=28)
+                s_key = slot_num if slot_num is not None else 1
+                if bought_permit_slots is not None and s_key in bought_permit_slots:
+                    self.append_log(f"-> {slot_label}: [Daily] Đã mua Giấy Phép trước khi đi ải (Bỏ qua không mua lại).")
+                else:
+                    self._maybe_buy_permits_once(slot_label, slot_num, bought_permit_slots, reason="Daily")
+
+    def _execute_character_plan(self, slot_label, cfg, slot_num=None):
+        """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Cõi Hư Không, Daily (dùng cho Chạy NV Hiện Tại)."""
+        bought_permit_slots = set()
+        for phase_key in ("cp", "nt", "chk", "daily"):
+            if not self.engine.is_running:
+                break
+            self._execute_character_phase(
+                slot_label, cfg, phase_key, slot_num=slot_num, bought_permit_slots=bought_permit_slots
+            )
 
     # --------------------------------------------------------------------------
     # CHẠY RIÊNG NHÂN VẬT HIỆN TẠI (ĐANG Ở SẴN SẢNH - KHÔNG ĐỔI SLOT)
@@ -3478,7 +3839,7 @@ class AutoSeriaV2App:
         self.worker_thread.start()
 
     # --------------------------------------------------------------------------
-    # CHUỖI FULL AUTO HOÀN CHỈNH CHO TỪNG NHÂN VẬT
+    # CHUỖI FULL AUTO 4 GIAI ĐOẠN: CHINH PHẠT -> NGỤC TỐI -> CÕI -> DAILY (QUAY VỀ SLOT 1 MỖI VÒNG)
     # --------------------------------------------------------------------------
     def start_full_auto(self):
         if self.engine.is_running:
@@ -3488,7 +3849,7 @@ class AutoSeriaV2App:
         self.save_config()
         self.engine.lock_game_window()
         self.engine.is_running = True
-        self.status_var.set("Đang chạy Full Auto...")
+        self.status_var.set("Đang chạy Full Auto (4 Giai đoạn)...")
 
         def _full_worker():
             try:
@@ -3497,42 +3858,102 @@ class AutoSeriaV2App:
                 total_chars = self._safe_int(self.total_chars_var, 7)
                 already_in_lobby = self.already_in_lobby_var.get()
 
+                phases = [
+                    ("cp", "CHINH PHẠT"),
+                    ("nt", "NGỤC TỐI"),
+                    ("chk", "CÕI HƯ KHÔNG"),
+                    ("daily", "DAILY TỔNG HỢP"),
+                ]
+
                 self.append_log("\n==============================================")
-                self.append_log(f"   BẮT ĐẦU CHẠY TỪ NHÂN VẬT SLOT {start_slot} ĐẾN {total_chars}   ")
+                self.append_log(f"   FULL AUTO 4 GIAI ĐOẠN (SLOT {start_slot} -> SLOT {total_chars})   ")
+                self.append_log("   Thứ tự: Chinh Phạt -> Ngục Tối -> Cõi -> Daily")
                 if already_in_lobby:
                     self.append_log(f"   -> Đang ở sẵn NV Slot {start_slot} tại Sảnh (Không đổi ở con đầu)")
                 self.append_log("==============================================")
 
-                is_first_character = already_in_lobby
+                has_started_any_phase = False
+                current_slot = start_slot if already_in_lobby else None
+                bought_permit_slots = set()
 
-                for slot_num in range(start_slot, total_chars + 1):
+                for phase_idx, (phase_key, phase_title) in enumerate(phases, start=1):
                     if not self.engine.is_running:
                         break
 
-                    cfg = self.slot_vars.get(slot_num)
-                    if not cfg or not cfg["enabled"].get():
-                        self.append_log(f"-> Slot {slot_num}: Tắt (Bỏ qua).")
+                    # Giai đoạn đầu tiên thực sự chạy áp dụng `Từ NV` (start_slot) để hỗ trợ chạy tiếp khi lỗi giữa chừng;
+                    # Từ giai đoạn thứ 2 trở đi (sau khi quay về Slot 1), chạy đầy đủ từ Slot 1 -> total_chars.
+                    phase_min_slot = start_slot if not has_started_any_phase else 1
+
+                    active_slots = [
+                        s for s in range(phase_min_slot, total_chars + 1)
+                        if self._slot_has_phase_task(self.slot_vars.get(s), phase_key)
+                    ]
+                    if not active_slots:
+                        self.append_log(f"\n-> [Giai đoạn {phase_idx}/4 - {phase_title}]: Không có nhân vật nào bật (Bỏ qua).")
                         continue
 
-                    self.status_var.set(f"Đang làm NV Slot {slot_num}/{total_chars}")
-                    self.append_log(f"\n>>>>>>>> BẮT ĐẦU NHÂN VẬT SLOT {slot_num} <<<<<<<<")
+                    last_active_slot = active_slots[-1]
+                    self.append_log("\n==============================================")
+                    self.append_log(
+                        f"   GIAI ĐOẠN {phase_idx}/4: {phase_title} "
+                        f"({len(active_slots)} NV: Slot {active_slots[0]} -> Slot {last_active_slot})"
+                    )
+                    self.append_log("==============================================")
 
-                    # 1. Đổi sang nhân vật này (nếu không phải con đang đứng sẵn ở sảnh)
-                    if is_first_character:
-                        self.append_log(f"-> Nhân vật Slot {slot_num} đang ở sẵn tại Sảnh. Bắt đầu chạy ngay (không đổi NV)!")
-                        is_first_character = False
+                    # Chuẩn bị vị trí nhân vật đầu tiên cho giai đoạn này
+                    if not has_started_any_phase:
+                        has_started_any_phase = True
+                        loop_start = start_slot
+                        if already_in_lobby:
+                            self.append_log(f"-> Nhân vật Slot {start_slot} đang ở sẵn tại Sảnh. Bắt đầu {phase_title} ngay!")
+                            current_slot = start_slot
+                        else:
+                            if start_slot == 1:
+                                self.engine.return_to_slot_1(from_screen="lobby", drag_count=3)
+                            else:
+                                self.engine.switch_to_slot(start_slot, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
+                            current_slot = start_slot
                     else:
-                        self.engine.switch_to_slot(slot_num, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
+                        # Các giai đoạn tiếp theo: quay về Slot 1 (kéo danh sách lên đầu -> vào Sảnh Slot 1)
+                        loop_start = 1
+                        if current_slot != 1:
+                            self.status_var.set(f"[{phase_title}] Quay về Slot 1...")
+                            self.append_log(f"-> Đang ở Slot {current_slot} -> Quay về Slot 1 để bắt đầu giai đoạn {phase_title}...")
+                            self.engine.return_to_slot_1(from_screen="lobby", drag_count=3)
+                            current_slot = 1
+                        else:
+                            self.append_log(f"-> Đang đứng sẵn ở Slot 1 -> Bắt đầu giai đoạn {phase_title} ngay!")
 
-                    # 2. Thực thi Chinh Phạt, Ngục Tối, Daily, Vé Sạp, Vé Số, Hộp & Chìa
-                    self._execute_character_plan(f"Slot {slot_num}", cfg, slot_num=slot_num)
+                    # Chạy tuần tự qua từng slot cho đến slot cuối cùng có tác vụ trong giai đoạn này
+                    for slot_num in range(loop_start, last_active_slot + 1):
+                        if not self.engine.is_running:
+                            break
 
-                    self.append_log(f"[OK] XONG TOÀN BỘ CÁC TIẾN TRÌNH CỦA NHÂN VẬT SLOT {slot_num}!")
+                        cfg = self.slot_vars.get(slot_num)
+                        need_run = (slot_num >= phase_min_slot) and self._slot_has_phase_task(cfg, phase_key)
+
+                        if current_slot != slot_num:
+                            self.status_var.set(f"[{phase_title}] Đổi sang Slot {slot_num}/{total_chars}")
+                            self.engine.switch_to_slot(slot_num, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
+                            current_slot = slot_num
+
+                        if not need_run:
+                            self.append_log(f"-> Slot {slot_num}: Không bật {phase_title} (Đi qua giữ đúng thứ tự slot).")
+                            continue
+
+                        self.status_var.set(f"[{phase_title}] Slot {slot_num}/{total_chars}")
+                        self.append_log(f"\n>>>>>>>> [{phase_title}] NHÂN VẬT SLOT {slot_num} <<<<<<<<")
+                        self._execute_character_phase(
+                            f"Slot {slot_num}", cfg, phase_key, slot_num=slot_num, bought_permit_slots=bought_permit_slots
+                        )
+                        self.append_log(f"[OK] XONG {phase_title} CHO NHÂN VẬT SLOT {slot_num}!")
+
+                    self.append_log(f"\n[OK] HOÀN THÀNH GIAI ĐOẠN {phase_idx}/4: {phase_title}!")
 
                 self.append_log("\n==============================================")
-                self.append_log("       HOÀN TẤT TẤT CẢ CÁC NHÂN VẬT!          ")
+                self.append_log("   HOÀN TẤT TOÀN BỘ 4 GIAI ĐOẠN CHO TẤT CẢ NV! ")
                 self.append_log("==============================================")
-                messagebox.showinfo("Hoàn tất", "Đã chạy xong tất cả các nhân vật được chọn!")
+                messagebox.showinfo("Hoàn tất", "Đã chạy xong toàn bộ các giai đoạn cho tất cả nhân vật được chọn!")
 
             except KeyboardInterrupt:
                 self.append_log("\n[!] Đã dừng chương trình theo yêu cầu của bạn.")
