@@ -107,6 +107,8 @@ COORDS = {
 
     # --- Trong Ải & Thoát Về Sảnh ---
     "tap_dong_qua": (683, 720),            # Vùng tap an toàn gần đáy để tắt bảng quà/Rank S
+    "btn_cua_thoat_ai": (765, 72),         # Icon Cửa Thoát Ải [-> chính giữa mép trên (dự phòng khi ESC lỗi)
+    "btn_xac_nhan_thoat_ai": (880, 505),   # Nút xanh [XÁC NHẬN] trên popup GỢI Ý thoát ải
 
     # --- Cửa Hàng & Mua 2 Hộp Tinh Thể Kỳ Dị + Giấy Phép Hạm Đội ---
     "btn_cua_hang": (1155, 86),            # Cửa Hàng ở Sảnh
@@ -179,7 +181,20 @@ COORDS = {
     "btn_qua_60": (1056, 655),             # Mốc nhận quà 60
     "btn_qua_80": (1186, 651),             # Mốc nhận quà 80
     "btn_qua_100": (1320, 653),            # Mốc nhận quà 100
-    "btn_thoat_so": (37, 64),              # Nút thoát giao diện sổ tay
+    "btn_thoat_so": (37, 64),              # Nút thoát giao diện sổ tay / đóng bản đồ
+
+    # --- Bản Đồ & Di Chuyển Thương Hội (Gulrad) ---
+    "btn_map_the_gioi": (1178, 714),       # Nút [Map Thế Giới] khi đang ở Map Khu Vực
+    "mien_hu_khong": (485, 561),           # Điểm dịch chuyển [Miền Hư Không] trên Map Thế Giới
+    "btn_phuc_loi_sanh": (1090, 82),       # Nút Phúc Lợi ở Sảnh (mở danh sách Nhận Finni)
+    "btn_like_hien_tai": (1198, 522),      # Nút [Like hiện tại] trong mục Nhận Finni
+    "btn_xac_nhan_thuong_hoi": (876, 520), # Nút [Xác nhận đến Thương Hội]
+    "btn_sap_thuong_hoi": (1056, 376),     # Nút [Thương Hội] trên bảng tương tác NPC Gulrad
+    "tab_thuong_hoi_mua": (461, 147),      # Tab [Mua] trong Sạp Thương Hội
+    "tab_thuong_hoi_quyen_gop": (576, 141),# Tab [Quyên góp] trong Sạp Thương Hội
+    "btn_tang_sl_thuong_hoi": (1190, 651), # Nút [+] tăng số lượng vật phẩm Thương Hội
+    "btn_tra_tien_thuong_hoi": (1091, 720),# Nút [Trả tiền / Mua] Thương Hội
+    "btn_xac_nhan_mua_thuong_hoi": (881, 526), # Nút [Xác nhận mua] vật phẩm Thương Hội
 }
 
 
@@ -195,6 +210,7 @@ class SeriaEngineV2:
         self._load_templates()
         self.delay_multiplier = 1.0
         self.speed_mode = '⚖ Chuẩn (1.0x)'
+        self.filter_bots_cp_nt = False  # False = CP & Ngục vào ngay không từ chối; Cõi luôn lọc 4 Bot
 
     def log(self, text):
         self.log_cb(str(text))
@@ -333,17 +349,10 @@ class SeriaEngineV2:
                 pass
 
     def activate_game_input(self):
-        """Kích hoạt và click mồi vào sảnh để game bắt chuột & focus 100% trước khi chạy."""
+        """Kích hoạt cửa sổ game bằng phím Space nhẹ (không click chuột tránh bấm nhầm NPC/chat/nút ở Sảnh)."""
         self.force_foreground()
-        time.sleep(0.25)
-        # Click nhẹ vào vùng an toàn (683, 720) để bảo đảm game đã nhận focus và con trỏ chuột
-        win32api.SetCursorPos((683, 720))
-        pydirectinput.moveTo(683, 720)
-        time.sleep(0.15)
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        time.sleep(0.08)
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        time.sleep(0.3)
+        time.sleep(0.20)
+        self.press_key('space', hold=0.10, delay=0.30)
 
     def check_hotkeys(self):
         if win32api.GetAsyncKeyState(win32con.VK_F5) & 0x8000:
@@ -889,19 +898,104 @@ class SeriaEngineV2:
     # --------------------------------------------------------------------------
     # MỞ MENU & CHỌN NHÂN VẬT
     # --------------------------------------------------------------------------
+    def is_char_select_open(self, threshold=0.72):
+        """Nhận diện màn hình Chọn Nhân Vật qua tiêu đề [LIST NHÂN VẬT] và nút [VÀO GAME]."""
+        checks = [
+            ("header_list_nv", (0, 15, 340, 125)),
+            ("btn_vao_game_tpl", (940, 500, 1260, 665)),
+        ]
+        for tpl_name, bbox in checks:
+            tpl = self.templates.get(tpl_name)
+            if tpl is None:
+                continue
+            screen = self.capture_screen(bbox)
+            if screen is None or screen.size == 0:
+                continue
+            scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+            tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+            sh, sw = scr_gray.shape[:2]
+            th, tw = tpl_gray.shape[:2]
+            best = 0.0
+            for sc in (0.90, 0.95, 1.00, 1.05, 1.10):
+                nw = max(10, int(tw * sc))
+                nh = max(8, int(th * sc))
+                if nw >= sw or nh >= sh:
+                    continue
+                rt = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+                res = cv2.matchTemplate(scr_gray, rt, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, _ = cv2.minMaxLoc(res)
+                if mx > best:
+                    best = float(mx)
+            if best >= threshold:
+                return True, best, tpl_name
+        return False, 0.0, ""
+
+    def wait_for_char_select_open(self, timeout=10.0, stable_hits=2, post_buffer=1.8):
+        """
+        Chờ màn hình Chọn Nhân Vật (LIST NHÂN VẬT / VÀO GAME) hiện ổn định liên tục `stable_hits` nhịp,
+        sau đó đợi thêm `post_buffer` để cột danh sách nhân vật bên trái tải hoàn chỉnh & nhận chuột 100%.
+        """
+        t0 = time.time()
+        hits = 0
+        while time.time() - t0 < timeout:
+            self.check_hotkeys()
+            self.force_foreground()
+            found, score, matched = self.is_char_select_open(threshold=0.72)
+            if found:
+                hits += 1
+                if hits >= stable_hits:
+                    elapsed = time.time() - t0
+                    self.log(f"-> [OK] Mắt Thần xác nhận màn [LIST NHÂN VẬT] sau {elapsed:.1f}s ({matched}, score={score:.2f})! Chờ thêm {post_buffer:.1f}s ổn định danh sách...")
+                    self._sleep_hotkeys(post_buffer)
+                    return True
+            else:
+                hits = 0
+            self._sleep_hotkeys(0.4)
+        return False
+
     def open_char_select_from_lobby(self):
         self.force_foreground()
-        self.click_coord("btn_menu", delay=1.5, move_wait=0.20)
-        self.click_coord("btn_cai_dat_gear", delay=1.6, move_wait=0.20)
-        self.click_coord("btn_doi_nhan_vat", delay=4.8, move_wait=0.24)
+        for attempt in range(1, 4):
+            self.check_hotkeys()
+            if self.is_char_select_open()[0]:
+                self._sleep_hotkeys(1.2)
+                return True
+            if attempt > 1:
+                self.log(f"-> [Thử lại {attempt}/3] Mở lại Menu Sảnh vào [LIST NHÂN VẬT]...")
+            self.click_coord("btn_menu", delay=1.0, move_wait=0.20)
+            if not self.is_esc_menu_open(threshold=0.62)[0]:
+                self.press_esc(delay=1.2)
+            self.click_coord("btn_cai_dat_gear", delay=1.0, move_wait=0.20)
+            self.click_coord("btn_doi_nhan_vat", delay=0.8, move_wait=0.24)
+            if self.wait_for_char_select_open(timeout=10.0, stable_hits=2, post_buffer=1.8):
+                return True
+        return False
 
-    def open_char_select_from_dungeon(self):
-        self.force_foreground()
-        self.press_esc(delay=2.0)
-        self.log("-> Đợi thêm 1.0s ổn định bảng Menu...")
-        time.sleep(1.0)
-        self.click_coord("btn_cai_dat_gear", delay=1.8, move_wait=0.25)
-        self.click_coord("btn_doi_nhan_vat", delay=4.8, move_wait=0.24)
+    def open_char_select_from_dungeon(self, use_char_select_detect=False):
+        if not use_char_select_detect:
+            self.force_foreground()
+            self.press_esc(delay=2.0)
+            self.log("-> Đợi thêm 1.0s ổn định bảng Menu...")
+            time.sleep(1.0)
+            self.click_coord("btn_cai_dat_gear", delay=1.8, move_wait=0.25)
+            self.click_coord("btn_doi_nhan_vat", delay=4.8, move_wait=0.24)
+            return True
+
+        for attempt in range(1, 4):
+            self.check_hotkeys()
+            self.force_foreground()
+            if self.is_char_select_open()[0]:
+                return True
+            if attempt > 1:
+                self.log(f"-> [Thử lại {attempt}/3] Chưa thấy màn [LIST NHÂN VẬT] -> Bấm thoát lại...")
+            self.press_esc(delay=1.6)
+            self._sleep_hotkeys(0.7)
+            self.click_coord("btn_cai_dat_gear", delay=1.5, move_wait=0.25)
+            self.click_coord("btn_doi_nhan_vat", delay=1.0, move_wait=0.24)
+            if self.wait_for_char_select_open(timeout=8.0, post_buffer=0.5):
+                return True
+        self.log("[!] Không thấy màn [LIST NHÂN VẬT] sau 3 lần thử -> Tiếp tục thao tác dự phòng...")
+        return False
 
     # --------------------------------------------------------------------------
     # CƠ CHẾ ĐỔI NHÂN VẬT CHUẨN XÁC (HỖ TRỢ >= 11 NV VÀ < 11 NV, KHÔNG CUỘN CHUỘT)
@@ -942,8 +1036,84 @@ class SeriaEngineV2:
         coord_key = f"slot_{safe_slot}"
         return coord_key, f"Slot {slot_num}/{total_chars}: Bấm trực tiếp {coord_key} (KHÔNG CUỘN)"
 
-    def switch_to_slot(self, slot_num, total_chars=12, from_screen="lobby", is_direct_test=False):
-        self.log(f"\n=== [ĐỔI NHÂN VẬT: SLOT {slot_num}/{total_chars}] ===")
+    @staticmethod
+    def _to_white_mask(bgr):
+        b, g, r = cv2.split(bgr)
+        return ((r > 205) & (g > 205) & (b > 205)).astype(np.uint8) * 255
+
+    def is_lobby_loaded(self, threshold=0.62):
+        """
+        Nhận diện đã tải vào Sảnh Chính bằng kỹ thuật lọc nét trắng (White-Mask)
+        cho 2 icon cố định: Cửa Hàng & Hai Kiếm Chéo (không phụ thuộc nền 3D hay chấm đỏ '!').
+        """
+        checks = [
+            ("lobby_icon_shop", (1100, 40, 1205, 130)),
+            ("lobby_icon_sword", (1245, 265, 1355, 375)),
+        ]
+        matched_count = 0
+        best_scores = []
+        for tpl_name, bbox in checks:
+            tpl = self.templates.get(tpl_name)
+            if tpl is None:
+                continue
+            screen = self.capture_screen(bbox)
+            if screen is None or screen.size == 0:
+                continue
+            sub_m = self._to_white_mask(screen)
+            tpl_m = self._to_white_mask(tpl)
+            if np.count_nonzero(tpl_m) < 40 or np.count_nonzero(sub_m) < 40:
+                best_scores.append(0.0)
+                continue
+            best = 0.0
+            sh, sw = sub_m.shape[:2]
+            th, tw = tpl_m.shape[:2]
+            for sc in (0.95, 1.00, 1.05):
+                nw = max(10, int(tw * sc))
+                nh = max(10, int(th * sc))
+                if nw >= sw or nh >= sh:
+                    continue
+                rt = tpl_m if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_m, (nw, nh))
+                res = cv2.matchTemplate(sub_m, rt, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, _ = cv2.minMaxLoc(res)
+                if mx > best:
+                    best = float(mx)
+            best_scores.append(best)
+            if best >= threshold:
+                matched_count += 1
+        # Chỉ cần 1 trong 2 icon đạt >= threshold (hoặc cả 2) là xác nhận Sảnh Chính đã tải xong
+        top_score = max(best_scores) if best_scores else 0.0
+        return (matched_count >= 1), top_score
+
+    def wait_for_lobby_loaded(self, min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8):
+        """
+        Chờ Sảnh Chính tải xong 100% bằng Mắt Thần (tối thiểu `min_wait`, tối đa `timeout`).
+        - Khi phát hiện icon Sảnh rõ liên tục `stable_hits` nhịp (mỗi nhịp 0.5s) -> chờ thêm `post_buffer` rồi chạy tiếp ngay!
+        - Nếu hết `timeout` mà chưa thấy -> tiếp tục an toàn.
+        """
+        self.log(f"-> [Mắt Thần Sảnh] Chờ chuyển cảnh {min_wait:.1f}s rồi quét icon Sảnh (tối đa {timeout:.0f}s)...")
+        t_start = time.time()
+        self._sleep_hotkeys(min_wait)
+        hits = 0
+        while time.time() - t_start < timeout:
+            self.check_hotkeys()
+            self.force_foreground()
+            loaded, score = self.is_lobby_loaded(threshold=0.62)
+            if loaded:
+                hits += 1
+                if hits >= stable_hits:
+                    elapsed = time.time() - t_start
+                    self.log(f"-> [OK] Mắt Thần xác nhận đã vào Sảnh Chính sau {elapsed:.1f}s (score={score:.2f})! Ổn định thêm {post_buffer:.1f}s...")
+                    self._sleep_hotkeys(post_buffer)
+                    return True
+            else:
+                hits = 0
+            self._sleep_hotkeys(0.5)
+        self.log(f"[!] Hết {timeout:.0f}s quét Sảnh Chính -> Tiếp tục thao tác...")
+        return False
+
+    def switch_to_slot(self, slot_num, total_chars=12, from_screen="lobby", is_direct_test=False, use_lobby_detect=True):
+        mode_tag = " [MẮT THẦN SẢNH]" if use_lobby_detect else ""
+        self.log(f"\n=== [ĐỔI NHÂN VẬT: SLOT {slot_num}/{total_chars}{mode_tag}] ===")
 
         if from_screen == "lobby":
             self.open_char_select_from_lobby()
@@ -958,15 +1128,18 @@ class SeriaEngineV2:
         self.log(f"-> Thao tác: {desc}")
         self.log("-> Giữ nguyên danh sách nhân vật cố định, TUYỆT ĐỐI KHÔNG CUỘN CHUỘT!")
 
-        # Bấm chọn ô nhân vật
-        self.click(x, y, delay=1.2, move_wait=0.28, label=f"Chọn Slot {slot_num}")
+        # Bấm chọn ô nhân vật (đợi 1.6s cho game đổi hẳn sang nhân vật mới trước khi bấm VÀO GAME)
+        self.click(x, y, delay=1.6, move_wait=0.28, label=f"Chọn Slot {slot_num}")
 
         # Bấm [VÀO GAME]
-        self.click_coord("btn_vao_game", delay=7.5, move_wait=0.25, clicks=2)
-        self.log(f"[OK] Đã chọn và đang tải vào nhân vật Slot {slot_num} (chờ 5.5s ổn định sảnh)...")
-        time.sleep(5.5)
+        self.click_coord("btn_vao_game", delay=0.5, move_wait=0.25, clicks=2)
+        if use_lobby_detect:
+            self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+        else:
+            self.log(f"[OK] Đã chọn và đang tải vào nhân vật Slot {slot_num} (chờ cố định 13.5s ổn định sảnh)...")
+            self._sleep_hotkeys(13.5)
         self.force_foreground()
-        self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+        self.press_key('space', hold=0.10, delay=0.40)
         self.check_and_close_popups()
 
     def return_to_slot_1(self, from_screen="lobby", drag_count=3):
@@ -994,33 +1167,97 @@ class SeriaEngineV2:
                 label=f"Kéo danh sách NV xuống -> lên đầu ({i}/{drag_count})"
             )
 
-        self.log("-> Đợi 2.0s ổn định danh sách nhân vật...")
+        self.log("-> Đợi 1.2s ổn định danh sách nhân vật...")
         self.check_hotkeys()
-        time.sleep(2.0)
+        self._sleep_hotkeys(1.2)
 
         # Bấm chọn Slot 1 chuẩn theo tọa độ slot_char_1 (181, 167)
         x, y = COORDS["slot_char_1"]
-        self.click(x, y, delay=1.2, move_wait=0.28, label="Chọn Slot 1 (slot_char_1)")
+        self.click(x, y, delay=1.6, move_wait=0.28, label="Chọn Slot 1 (slot_char_1)")
 
-        # Bấm [VÀO GAME] vào Sảnh cho Slot 1
-        self.click_coord("btn_vao_game", delay=7.5, move_wait=0.25, clicks=2)
-        self.log("[OK] Đã chọn Slot 1 và đang tải vào Sảnh (chờ 5.5s ổn định sảnh)...")
-        time.sleep(5.5)
+        # Bấm [VÀO GAME] vào Sảnh cho Slot 1 (dùng Mắt Thần Sảnh)
+        self.click_coord("btn_vao_game", delay=0.5, move_wait=0.25, clicks=2)
+        self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
         self.force_foreground()
-        self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+        self.press_key('space', hold=0.10, delay=0.40)
         self.check_and_close_popups()
 
-    def reload_current_char_to_lobby(self):
-        """Thoát ải về sảnh bằng cách re-login trực tiếp nhân vật hiện tại (không bấm slot)."""
-        self.log("\n-> Thoát về sảnh: Bấm [VÀO GAME] ngay nhân vật đang đứng sẵn (BỎ CHỌN SLOT)...")
-        self.open_char_select_from_dungeon()
+    def is_esc_menu_open(self, threshold=0.62):
+        """
+        Nhận diện bảng Menu (khi bấm ESC trong ải hoặc ngoài Sảnh) qua 2 thẻ cố định:
+        [TRANG BỊ] & [KỸ NĂNG] ở cột bên phải.
+        """
+        ok1, s1 = self._match_white_mask_template("esc_menu_trang_bi", (1000, 95, 1230, 190), threshold=threshold)
+        if ok1:
+            return True, s1, "TRANG BỊ"
+        ok2, s2 = self._match_white_mask_template("esc_menu_ky_nang", (1000, 190, 1230, 290), threshold=threshold)
+        if ok2:
+            return True, s2, "KỸ NĂNG"
+        return False, max(s1, s2), ""
 
-        # BỎ CLICK SLOT: Màn hình chọn nhân vật đã tự động chọn sẵn nhân vật này, chỉ bấm [VÀO GAME]
-        self.click_coord("btn_vao_game", delay=7.5, move_wait=0.25, clicks=2)
-        self.log("[OK] Đã về lại Sảnh Chính (chờ 5.5s ổn định sảnh)...")
-        time.sleep(5.5)
+    def reload_current_char_to_lobby(self, use_smart_vision=True):
+        """
+        Thoát ải về sảnh:
+        - Khi bật `use_smart_vision` (2 lớp an toàn):
+          + Ưu tiên 1: Bấm ESC -> Mắt Thần kiểm tra thấy [TRANG BỊ / KỸ NĂNG] mới bấm Cài Đặt -> Đổi NV -> [VÀO GAME] -> Mắt Thần Sảnh.
+          + Dự phòng an toàn: Nếu 2 lần ESC vẫn không thấy [TRANG BỊ / KỸ NĂNG] -> TUYỆT ĐỐI KHÔNG bấm Cài Đặt (tránh Đánh Thường),
+            chuyển sang bấm Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 505) -> Mắt Thần Sảnh!
+        """
+        if not use_smart_vision:
+            self.log("\n-> Thoát về sảnh: Bấm [VÀO GAME] ngay nhân vật đang đứng sẵn (BỎ CHỌN SLOT)...")
+            self.open_char_select_from_dungeon(use_char_select_detect=False)
+            self.click_coord("btn_vao_game", delay=0.5, move_wait=0.25, clicks=2)
+            self.log("[OK] Đã về lại Sảnh Chính (chờ cố định 13.5s ổn định sảnh)...")
+            self._sleep_hotkeys(13.5)
+            self.force_foreground()
+            self.press_key('space', hold=0.10, delay=0.40)
+            self.check_and_close_popups()
+            return
+
+        self.log("\n-> [Thoát Ải 2 Lớp] Ưu tiên ESC -> Đổi NV (dự phòng Cửa Thoát Ải nếu ESC không ăn)...")
         self.force_foreground()
-        self.click(683, 720, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+
+        # Nếu đã ở sẵn Sảnh Chính rồi thì không cần thoát nữa
+        if self.is_lobby_loaded(threshold=0.62)[0]:
+            self.log("-> [OK] Nhân vật đã ở sẵn ngoài Sảnh Chính!")
+            self.press_key('space', hold=0.10, delay=0.40)
+            self.check_and_close_popups()
+            return
+
+        # Ưu tiên 1: Bấm ESC (tối đa 2 lần) & xác nhận thấy thẻ TRANG BỊ / KỸ NĂNG
+        menu_opened = False
+        for esc_try in range(1, 3):
+            self.check_hotkeys()
+            self.press_esc(delay=1.6)
+            ok_menu, m_score, m_name = self.is_esc_menu_open(threshold=0.62)
+            if ok_menu:
+                self.log(f"-> [OK] Mắt Thần xác nhận Menu ESC đã mở ({m_name}, score={m_score:.2f}) -> Thoát bằng Đổi NV!")
+                menu_opened = True
+                break
+            if esc_try == 1:
+                self.log("-> Chưa thấy bảng [TRANG BỊ / KỸ NĂNG] sau ESC lần 1 -> Thử bấm ESC lần 2...")
+
+        if menu_opened:
+            self.click_coord("btn_cai_dat_gear", delay=1.5, move_wait=0.25)
+            self.click_coord("btn_doi_nhan_vat", delay=1.0, move_wait=0.24)
+            if self.wait_for_char_select_open(timeout=8.0, post_buffer=0.4):
+                self.click_coord("btn_vao_game", delay=0.5, move_wait=0.25, clicks=2)
+                self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+            else:
+                self.log("-> [Dự phòng] Chưa ra màn Chọn NV -> Bấm Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 505)...")
+                self.press_esc(delay=0.8)
+                self.click_coord("btn_cua_thoat_ai", delay=1.2, move_wait=0.25)
+                self.click_coord("btn_xac_nhan_thoat_ai", delay=0.8, move_wait=0.25)
+                self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+        else:
+            # Dự phòng an toàn: ESC không mở được Menu -> KHÔNG bấm Cài Đặt (tránh Đánh Thường), bấm thẳng Cửa Thoát Ải!
+            self.log("-> [Dự phòng An Toàn] Không thấy [TRANG BỊ / KỸ NĂNG] sau 2 lần ESC -> Bấm Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 505)!")
+            self.click_coord("btn_cua_thoat_ai", delay=1.2, move_wait=0.25)
+            self.click_coord("btn_xac_nhan_thoat_ai", delay=0.8, move_wait=0.25)
+            self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+
+        self.force_foreground()
+        self.press_key('space', hold=0.10, delay=0.40)
         self.check_and_close_popups()
 
     def exit_dungeon_to_lobby(self):
@@ -1074,14 +1311,11 @@ class SeriaEngineV2:
         except Exception:
             return 1
 
-    def handle_ready_after_matchmaking(self):
+    def handle_ready_after_matchmaking(self, require_4_bots=True):
         """
-        BỎ HOÀN TOÀN CẢNH BÁO ĐỎ:
-        1. Chờ bảng "CHUẨN BỊ CHIẾN ĐẤU" xuất hiện (tối đa 12s, kiểm tra liên tục mỗi 0.35s).
-        2. Khi bảng xuất hiện:
-           - Đếm số lượng người trong phòng:
-             + Nếu ĐỦ 4 NGƯỜI (1 Người + 3 Bot) -> Spam click [CHUẨN BỊ] (872, 615) 8 lần liên tiếp dứt khoát!
-             + Nếu DƯỚI 4 NGƯỜI (< 4 người) -> Bấm [TỪ CHỐI] (532, 615) để hủy và ghép lại ngay!
+        1. Chờ bảng "CHUẨN BỊ CHIẾN ĐẤU" xuất hiện (tối đa 11s, kiểm tra mỗi 0.25s).
+        2. Nếu `require_4_bots=False` (Chinh Phạt/Ngục chế độ vào nhanh): bấm [CHUẨN BỊ] vào trận ngay lập tức!
+        3. Nếu `require_4_bots=True` (Lọc 4 Bot): đếm người sẵn sàng -> đủ 4 vào ngay, dưới 4 bấm [TỪ CHỐI] chờ 6.0s ghép lại.
         """
         self.log("-> Đang chờ bảng ghép [Chuẩn Bị Chiến Đấu] xuất hiện...")
         popup_found = False
@@ -1100,6 +1334,13 @@ class SeriaEngineV2:
         if not popup_found:
             self.log("[!] Hết 11s chưa thấy bảng Chuẩn Bị xuất hiện (đang tìm trận hoặc bị lag).")
             return False
+
+        if not require_4_bots:
+            self.log("-> [VÀO TRẬN NGAY - KHÔNG TỪ CHỐI] Spam click [CHUẨN BỊ] (866, 615)...")
+            self.spam_click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], count=5, interval=0.06, label="Spam Chuẩn Bị")
+            time.sleep(0.25)
+            self.click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], delay=1.0, move_wait=0.22, label="Xác nhận Chuẩn Bị")
+            return True
 
         # Cho thêm 0.3s để các thẻ Bot ổn định
         time.sleep(0.3)
@@ -1126,20 +1367,19 @@ class SeriaEngineV2:
             return False
 
         # TRƯỜNG HỢP 2: ĐỦ 4 NGƯỜI (1 NGƯỜI + 3 BOT HOÀN HẢO) -> BẤM CHUẨN BỊ NGAY!
-        self.log("-> [ĐỦ 4 NGƯỜI - 3 BOT SẴN SÀNG] Spam click [CHUẨN BỊ] (872, 615) vào trận ngay!")
-        self.spam_click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], count=8, interval=0.08, label="Spam Chuẩn Bị")
-        time.sleep(0.35)
+        self.log("-> [ĐỦ 4 NGƯỜI - 3 BOT SẴN SÀNG] Spam click [CHUẨN BỊ] (866, 615) vào trận ngay!")
+        self.spam_click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], count=5, interval=0.06, label="Spam Chuẩn Bị")
+        time.sleep(0.25)
 
         # Click thêm xác nhận
-        self.click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], delay=2.8, move_wait=0.28, label="Xác nhận Chuẩn Bị")
+        self.click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], delay=1.0, move_wait=0.22, label="Xác nhận Chuẩn Bị")
         return True
 
-    def _matchmake_stage_with_reset(self, stage_name, open_team_fn, match_btn="btn_ghep_cap_nhanh", max_cycles=4, max_declines=3):
+    def _matchmake_stage_with_reset(self, stage_name, open_team_fn, match_btn="btn_ghep_cap_nhanh", max_cycles=4, max_declines=3, require_4_bots=True):
         """
-        Ghép cặp Bot 4 người với cơ chế ẩn chống văng:
-        - Trong mỗi lượt vào ải, thử ghép tối đa `max_declines` (3) lần.
-        - Nếu bị từ chối / ghép trượt đủ 3 lần: bấm ESC thoát ra ngoài rồi thao tác
-          vào lại ải từ đầu (tránh từ chối > 3 lần bị game văng ra màn hình ngoài).
+        Ghép cặp vào ải với cơ chế chống văng:
+        - `require_4_bots=True`: Lọc 4 Bot (dưới 4 người bấm Từ Chối, quá 3 lần thoát ra vào lại).
+        - `require_4_bots=False`: Vào trận ngay không từ chối (tối ưu tốc độ khi đã có Mắt Thần).
         """
         for cycle in range(1, max_cycles + 1):
             self.check_hotkeys()
@@ -1152,9 +1392,9 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 if attempt > 1:
                     self.log(f"-> [Ghép lại lần {attempt}/{max_declines}] Bấm [Ghép Cặp Nhanh]...")
-                self.click_coord(match_btn, delay=1.2, move_wait=0.28)
+                self.click_coord(match_btn, delay=0.7, move_wait=0.22)
 
-                if self.handle_ready_after_matchmaking():
+                if self.handle_ready_after_matchmaking(require_4_bots=require_4_bots):
                     return True
 
                 if attempt < max_declines:
@@ -1168,39 +1408,114 @@ class SeriaEngineV2:
         self.log(f"[!] Không ghép được 4 Bot {stage_name} sau {max_cycles} vòng ({max_cycles * max_declines} lần).")
         return False
 
+    def is_loi_choi_open(self, threshold=0.74):
+        """Nhận diện bằng hình ảnh tiêu đề [LỐI CHƠI] góc trên bên trái màn hình (0,15 -> 290,130)."""
+        tpl = self.templates.get("header_loi_choi")
+        if tpl is None:
+            return False
+        bbox = (0, 15, 290, 130)
+        screen = self.capture_screen(bbox)
+        if screen is None or screen.size == 0:
+            return False
+        scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+        tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+        sh, sw = scr_gray.shape[:2]
+        th, tw = tpl_gray.shape[:2]
+        best = 0.0
+        for sc in (0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15):
+            nw = max(10, int(tw * sc))
+            nh = max(8, int(th * sc))
+            if nw >= sw or nh >= sh:
+                continue
+            rt = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+            res = cv2.matchTemplate(scr_gray, rt, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, _ = cv2.minMaxLoc(res)
+            if mx > best:
+                best = float(mx)
+        if best >= threshold:
+            self.log(f"-> [OK] Đã xác nhận bảng [LỐI CHƠI] đang mở (score={best:.2f})!")
+            return True
+        return False
+
+    def _press_tab_key(self):
+        self.force_foreground()
+        win32api.keybd_event(win32con.VK_TAB, 0x0F, 0, 0)
+        time.sleep(0.15)
+        win32api.keybd_event(win32con.VK_TAB, 0x0F, win32con.KEYEVENTF_KEYUP, 0)
+
+    def _open_battle_menu_via_tab(self, max_attempts=5):
+        """
+        Mở bảng [LỐI CHƠI] và xác nhận bằng hình ảnh `header_loi_choi` (tối đa 5 lần thử):
+        - Lần 1: Đợi 1.2s -> bấm phím [Tab] -> kiểm tra ảnh [LỐI CHƠI].
+        - Lần 2: Nếu chưa thấy -> click mồi Sảnh (683, 620) -> bấm icon [Menu Chiến Đấu] (1308, 308) -> kiểm tra lại.
+        - Lần 3..5: Nếu vẫn chưa thấy -> chờ 1.5s, bấm ESC đóng popup/bảng lạ -> thử lại [Tab] / icon (1308, 308).
+        Chỉ đi tiếp khi xác nhận 100% bảng [LỐI CHƠI] đã hiện trên màn hình!
+        """
+        for attempt in range(1, max_attempts + 1):
+            self.check_hotkeys()
+            self.force_foreground()
+
+            # Nếu bảng LỐI CHƠI đã mở sẵn từ trước thì dùng luôn
+            if attempt == 1 and self.is_loi_choi_open():
+                return True
+
+            if attempt == 1:
+                self.log("-> Đợi 0.5s ổn định rồi bấm phím [Tab] mở bảng [LỐI CHƠI]...")
+                self._sleep_hotkeys(0.5)
+                self._press_tab_key()
+                self._sleep_hotkeys(1.0)
+            elif attempt == 2:
+                self.log("-> [Thử lại 2/5] Chưa thấy bảng [LỐI CHƠI] -> Kích hoạt Sảnh (Space) & bấm icon [Menu Chiến Đấu] (1308, 308)...")
+                self.press_key('space', hold=0.10, delay=0.35)
+                self.click_coord("btn_menu_chien_dau", delay=1.2, move_wait=0.25)
+            else:
+                self.log(f"-> [Thử lại {attempt}/{max_attempts}] Chưa thấy bảng [LỐI CHƠI] -> Đóng bảng lạ (ESC) & mở lại từ đầu...")
+                self._sleep_hotkeys(1.0)
+                self.press_esc(delay=1.0)
+                self.check_and_close_popups(max_passes=1)
+                self.press_key('space', hold=0.10, delay=0.35)
+                if attempt % 2 == 1:
+                    self._press_tab_key()
+                    self._sleep_hotkeys(1.2)
+                else:
+                    self.click_coord("btn_menu_chien_dau", delay=1.2, move_wait=0.25)
+
+            if self.is_loi_choi_open():
+                return True
+
+        self.log(f"[!] Không mở được bảng [LỐI CHƠI] sau {max_attempts} lần thử!")
+        return False
+
     def _open_chinh_phat_team(self):
-        self.log("-> Đợi 1.2s ổn định rồi bấm phím [Tab] mở Menu Chiến Đấu...")
-        time.sleep(1.2)
-        self.press_key('tab', hold=0.15, delay=1.8)
-        self.click_coord("btn_khieu_chien", delay=1.7, move_wait=0.28)
-        self.click_coord("tab_chinh_phat_gioi_han", delay=1.6, move_wait=0.28)
-        self.click_coord("tab_boss_3", delay=1.6, move_wait=0.28)
-        self.click_coord("btn_nhan_doi_qua", delay=1.5, move_wait=0.28)
-        self.click_coord("btn_lap_doi_chinh_phat", delay=2.0, move_wait=0.32)
+        if not self._open_battle_menu_via_tab():
+            return
+        self.click_coord("btn_khieu_chien", delay=1.1, move_wait=0.24)
+        self.click_coord("tab_chinh_phat_gioi_han", delay=1.0, move_wait=0.24)
+        self.click_coord("tab_boss_3", delay=1.0, move_wait=0.24)
+        self.click_coord("btn_nhan_doi_qua", delay=0.9, move_wait=0.24)
+        self.click_coord("btn_lap_doi_chinh_phat", delay=1.3, move_wait=0.25)
 
     def _open_nguc_toi_team(self):
-        self.log("-> Đợi 1.2s ổn định rồi bấm phím [Tab] mở Menu Chiến Đấu...")
-        time.sleep(1.2)
-        self.press_key('tab', hold=0.15, delay=1.8)
-        self.click_coord("tab_tham_hiem", delay=1.7, move_wait=0.28)
-        self.click_coord("btn_nhan_doi_qua_nguc", delay=1.5, move_wait=0.28)
-        self.click_coord("btn_khieu_chien_nhom", delay=2.0, move_wait=0.32)
+        if not self._open_battle_menu_via_tab():
+            return
+        self.click_coord("tab_tham_hiem", delay=1.1, move_wait=0.24)
+        self.click_coord("btn_nhan_doi_qua_nguc", delay=0.9, move_wait=0.24)
+        self.click_coord("btn_khieu_chien_nhom", delay=1.3, move_wait=0.25)
 
     def open_coi_hu_khong_team(self):
         """Mở sảnh lập đội Cõi Hư Không (Khe Nứt)."""
         self.log("-> Bấm nhẹ phím [Shift] 1 lần trước khi mở menu chọn ải Cõi Hư Không...")
-        self.press_key('shift', hold=0.1, delay=0.5)
-        self.log("-> Đợi 1.2s ổn định rồi bấm phím [Tab] mở Menu Chiến Đấu...")
-        time.sleep(1.2)
-        self.press_key('tab', hold=0.15, delay=1.8)
+        self.press_key('shift', hold=0.1, delay=0.4)
+        if not self._open_battle_menu_via_tab():
+            return
         self.log("-> Bấm Khiêu Chiến...")
-        self.click_coord("btn_khieu_chien", delay=1.7, move_wait=0.28)
+        self.click_coord("btn_khieu_chien", delay=1.1, move_wait=0.24)
         self.log("-> Chọn Tab Cõi Hư Không (147, 364)...")
-        self.click_coord("tab_coi_hu_khong", delay=1.6, move_wait=0.28)
+        self.click_coord("tab_coi_hu_khong", delay=1.0, move_wait=0.24)
         self.log("-> Chọn Thẻ Khe Nứt (802, 299)...")
-        self.click_coord("card_khe_nut", delay=1.6, move_wait=0.28)
+        self.click_coord("card_khe_nut", delay=1.0, move_wait=0.24)
         self.log("-> Bấm Lập Đội Khe Nứt (911, 697)...")
-        self.click_coord("btn_lap_doi_khe", delay=2.0, move_wait=0.32)
+        self.click_coord("btn_lap_doi_khe", delay=1.3, move_wait=0.25)
 
     def matchmake_coi_hu_khong(self):
         """
@@ -1542,26 +1857,107 @@ class SeriaEngineV2:
     # --------------------------------------------------------------------------
     # ĐI ẢI CÕI HƯ KHÔNG (QUY TRÌNH ĐẦY ĐỦ GHÉP VỚI BOT 4 NGƯỜI)
     # --------------------------------------------------------------------------
-    def run_coi_hu_khong_once(self):
+    def _match_white_mask_template(self, tpl_name, bbox, threshold=0.62):
+        tpl = self.templates.get(tpl_name)
+        if tpl is None:
+            return False, 0.0
+        screen = self.capture_screen(bbox)
+        if screen is None or screen.size == 0:
+            return False, 0.0
+        sub_m = self._to_white_mask(screen)
+        tpl_m = self._to_white_mask(tpl)
+        if np.count_nonzero(tpl_m) < 25 or np.count_nonzero(sub_m) < 25:
+            return False, 0.0
+        best = 0.0
+        sh, sw = sub_m.shape[:2]
+        th, tw = tpl_m.shape[:2]
+        for sc in (0.95, 1.00, 1.05):
+            nw = max(8, int(tw * sc))
+            nh = max(8, int(th * sc))
+            if nw >= sw or nh >= sh:
+                continue
+            rt = tpl_m if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_m, (nw, nh))
+            res = cv2.matchTemplate(sub_m, rt, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, _ = cv2.minMaxLoc(res)
+            if mx > best:
+                best = float(mx)
+        return (best >= threshold), best
+
+    def is_dungeon_hud_open(self, threshold=0.62):
+        """Nhận diện HUD trong ải (chung cho Chinh Phạt, Ngục Tối, Cõi) qua Icon Cửa Thoát & Đồng Hồ mép trên."""
+        ok1, s1 = self._match_white_mask_template("dungeon_icon_exit", (725, 35, 815, 115), threshold=threshold)
+        if ok1:
+            return True, s1
+        ok2, s2 = self._match_white_mask_template("dungeon_icon_clock", (560, 35, 645, 115), threshold=threshold)
+        if ok2:
+            return True, s2
+        return False, max(s1, s2)
+
+    def is_cutscene_skip_open(self, threshold=0.65):
+        """Nhận diện chữ [P Bỏ qua] góc trên phải khi đang chạy Cutscene."""
+        return self._match_white_mask_template("cutscene_skip_p", (1130, 50, 1320, 135), threshold=threshold)
+
+    def wait_for_dungeon_entered(self, stage_label="Ải", min_wait=2.5, timeout=25.0, post_buffer=0.8):
+        """
+        Chờ load xong vào bên trong ải (dùng chung cho Chinh Phạt, Ngục Tối, Cõi Hư Không):
+        - Chờ chuyển cảnh `min_wait`.
+        - Quét song song [P Bỏ qua] (tự bấm P skip cutscene mở màn) và [HUD trong ải (Đồng Hồ / Cửa Thoát)].
+        - Khi thấy HUD trong ải rõ liên tục 2 nhịp -> chờ thêm `post_buffer` rồi bắt đầu thao tác ngay đúng nhịp!
+        """
+        self.log(f"-> [Mắt Thần Đầu Ải - {stage_label}] Chờ load vào ải (tự skip Cutscene, tối đa {timeout:.0f}s)...")
+        t0 = time.time()
+        self._sleep_hotkeys(min_wait)
+        hud_hits = 0
+        while time.time() - t0 < timeout:
+            self.check_hotkeys()
+            self.force_foreground()
+            if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                self.log(f"-> [Cutscene] Phát hiện [P Bỏ qua] đầu ải {stage_label} -> Bấm phím [P] bỏ qua!")
+                self.press_key('p', hold=0.07, delay=0.25)
+                hud_hits = 0
+                continue
+            ok_hud, score = self.is_dungeon_hud_open(threshold=0.62)
+            if ok_hud:
+                hud_hits += 1
+                if hud_hits >= 2:
+                    elapsed = time.time() - t0
+                    self.log(f"-> [OK] Đã vào trong ải {stage_label} sau {elapsed:.1f}s (HUD score={score:.2f})! Ổn định {post_buffer:.1f}s...")
+                    self._sleep_hotkeys(post_buffer)
+                    return True
+            else:
+                hud_hits = 0
+            self._sleep_hotkeys(0.35)
+        self.log(f"[!] Hết {timeout:.0f}s quét HUD đầu ải {stage_label} -> Bắt đầu thao tác dự phòng...")
+        return False
+
+    def run_coi_hu_khong_once(self, use_victory_detect=True):
         """
         Quy trình đầy đủ đi 1 ải Cõi Hư Không (Khe Nứt) ghép với Bot 4 người:
         1. Mở sảnh và ghép cặp lọc Bot 4 người (cơ chế chống văng giống Chinh Phạt & Ngục Tối)
-        2. Chờ load vào ải (6.0s) & bấm P bỏ qua cutscene mở màn
+        2. Chờ load vào ải (Mắt Thần đầu ải nếu bật, hoặc chờ 6.0s & bấm P)
         3. Thực hiện toàn bộ lộ trình ván bay tới sảnh Boss 1 (Bước 1 -> Bước 8)
         4. Chờ Bot hạ Boss 1 (7.0s)
         5. Thực hiện toàn bộ lộ trình di chuyển sang Boss 2 (Bước 10 -> Bước 15)
-        6. Chờ Bot hạ Boss 2 (tap W, A, D liên tục 40.0s), tap liên tục chuột gần dưới màn hình thoát ải
-        7. Chờ load màn hình về Màn Hình Chính & các bước ổn định sảnh
+        6. Chờ Bot hạ Boss 2 (nhận diện bảng CHIẾN THẮNG nếu bật, hoặc đợi 40.0s) -> Thoát về Sảnh Chính
         """
-        self.log("\n=== [ĐI ẢI CÕI HƯ KHÔNG (KHE NỨT): GHÉP VỚI BOT 4 NGƯỜI] ===")
+        mode_tag = " [FULL MẮT THẦN]" if use_victory_detect else ""
+        self.log(f"\n=== [ĐI ẢI CÕI HƯ KHÔNG (KHE NỨT): GHÉP VỚI BOT 4 NGƯỜI{mode_tag}] ===")
         if not self._matchmake_stage_with_reset("Cõi Hư Không", self.open_coi_hu_khong_team, match_btn="btn_ghep_cap_nhanh_khe"):
             return False
 
-        self.log("-> Đang load vào ải Cõi Hư Không (chờ 6.0s & bấm P skip cutscene)...")
-        time.sleep(6.0)
-        for _ in range(8):
-            self.check_hotkeys()
-            self.press_key('p', hold=0.07, delay=0.15)
+        if use_victory_detect:
+            if not self.wait_for_dungeon_entered(stage_label="Cõi Hư Không", min_wait=2.5, timeout=18.0, post_buffer=0.8):
+                self.log("-> [Hủy lượt] Chưa vào được ải Cõi Hư Không (có thể bị hủy ghép) -> Thoát phòng chờ & thử lại lượt này!")
+                if not self.is_lobby_loaded(threshold=0.62)[0]:
+                    self.press_esc(delay=1.2)
+                    self.press_esc(delay=1.2)
+                return False
+        else:
+            self.log("-> Đang load vào ải Cõi Hư Không (chờ 6.0s & bấm P skip cutscene)...")
+            time.sleep(6.0)
+            for _ in range(8):
+                self.check_hotkeys()
+                self.press_key('p', hold=0.07, delay=0.15)
 
         # Chạy toàn bộ lộ trình ván bay tới sảnh Boss 1
         self.run_coi_hu_khong_to_cau_be()
@@ -1585,8 +1981,11 @@ class SeriaEngineV2:
             walk_final_seconds=1.5
         )
 
-        # Sau bước 15: Đợi 40s (di chuyển W, A, D liên tục + đầu 20s cuối đi thẳng W 1s) -> Tap liên tục thoát ải -> Về Màn Hình Chính
-        return self.finish_coi_hu_khong_boss2_and_exit(wait_boss2_seconds=40.0)
+        # Sau bước 15: Chờ Boss 2 (nhận diện bảng CHIẾN THẮNG hoặc đợi 40s) -> Thoát ải về Màn Hình Chính
+        return self.finish_coi_hu_khong_boss2_and_exit(
+            wait_boss2_seconds=60.0 if use_victory_detect else 40.0,
+            use_victory_detect=use_victory_detect,
+        )
 
     def move_from_boss1_to_boss2(
         self,
@@ -1709,24 +2108,52 @@ class SeriaEngineV2:
         self.log("[OK] Đã hoàn thành toàn bộ lộ trình di chuyển sang Boss 2!")
         return True
 
-    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=40.0):
+    def is_coi_victory_open(self, threshold=0.72):
+        """Nhận diện bằng hình ảnh chữ [CHIẾN THẮNG] trên bảng kết thúc Cõi Hư Không."""
+        tpl = self.templates.get("coi_chien_thang")
+        if tpl is None:
+            return False, 0.0
+        bbox = (360, 140, 1020, 310)
+        screen = self.capture_screen(bbox)
+        if screen is None or screen.size == 0:
+            return False, 0.0
+        scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+        tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+        sh, sw = scr_gray.shape[:2]
+        th, tw = tpl_gray.shape[:2]
+        best = 0.0
+        for sc in (0.90, 0.95, 1.00, 1.05, 1.10):
+            nw = max(10, int(tw * sc))
+            nh = max(8, int(th * sc))
+            if nw >= sw or nh >= sh:
+                continue
+            rt = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+            res = cv2.matchTemplate(scr_gray, rt, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, _ = cv2.minMaxLoc(res)
+            if mx > best:
+                best = float(mx)
+        return (best >= threshold), best
+
+    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=40.0, use_victory_detect=False):
         """
         Quy trình kết thúc sau bước 15:
-        1. Trong 40s: di chuyển liên tục bằng W, A, D (20s đầu kèm tap Tab liên tục, đầu 20s cuối đi thẳng W 1.0s, bấm P định kỳ)
-        2. Tap liên tục chuột vào vị trí giữa-dưới màn hình (683, 520) để thoát ải
-        3. Chờ load màn hình 7s (tiếp tục tap chuột tại 683, 520) sẽ đến Màn Hình Chính
-        4. Các bước chờ sảnh đợi ổn định như những ải khác (click kích hoạt sảnh, quét tắt popup)
+        1. Di chuyển liên tục bằng W, A, D (20s đầu kèm tap Tab liên tục, tại giây 20 đi thẳng W 1.0s, bấm P định kỳ).
+           Nếu bật `use_victory_detect`: quét chữ [CHIẾN THẮNG] mỗi 0.5s -> hễ thấy dừng ngay & bấm tắt bảng (683, 735).
+        2. Chờ load màn hình 7s về Màn Hình Chính & kích hoạt Sảnh bằng Space + đóng popup.
         """
         self.check_hotkeys()
         self.force_foreground()
 
-        # 1. Trong thời gian 40s: Di chuyển liên tục W, A, D (20s đầu tap Tab liên tục, đầu 20s cuối giữ W đi thẳng 1.0s)
-        self.log(f"-> [Bước 16] Trong {wait_boss2_seconds:.1f}s: Di chuyển liên tục [W, A, D] (20s đầu tap Tab, đầu 20s cuối đi thẳng W 1.0s)...")
+        # 1. Di chuyển liên tục W, A, D (nếu bật Mắt Thần sẽ dừng ngay khi thấy bảng CHIẾN THẮNG)
+        mode_note = f"tối đa {wait_boss2_seconds:.0f}s, tự dừng khi thấy [CHIẾN THẮNG]" if use_victory_detect else f"{wait_boss2_seconds:.1f}s"
+        self.log(f"-> [Bước 16] ({mode_note}): Di chuyển liên tục [W, A, D] (20s đầu tap Tab, giây 20 đi thẳng W 1.0s)...")
         t0 = time.time()
         last_p_time = 0.0
         last_tab_time = 0.0
+        last_scan_time = 0.0
+        victory_seen = False
         walk_last_20_done = False
-        walk_trigger_at = max(0.0, wait_boss2_seconds - 20.0)
+        walk_trigger_at = 20.0
         tap_cycle = ("w", "a", "w", "d")
         cycle_idx = 0
         try:
@@ -1734,10 +2161,19 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
 
-                # Đầu khoảng 20s cuối (tại giây 20.0): đi thẳng bằng W khoảng 1.0s
+                # Quét ảnh chữ [CHIẾN THẮNG] mỗi 0.5s khi bật Mắt Thần
+                if use_victory_detect and (elapsed - last_scan_time) >= 0.5:
+                    last_scan_time = elapsed
+                    found_vic, vic_score = self.is_coi_victory_open(threshold=0.72)
+                    if found_vic:
+                        self.log(f"-> [OK] Đã phát hiện bảng [CHIẾN THẮNG] Cõi Hư Không sau {elapsed:.1f}s (score={vic_score:.2f})! Dừng W/A/D ngay!")
+                        victory_seen = True
+                        break
+
+                # Tại giây 20.0: đi thẳng bằng W khoảng 1.0s
                 if elapsed >= walk_trigger_at and not walk_last_20_done:
                     walk_last_20_done = True
-                    self.log("-> [Bước 16] Vào 20s cuối: Giữ phím [W] đi thẳng 1.0s...")
+                    self.log("-> [Bước 16] Tại giây 20.0: Giữ phím [W] đi thẳng 1.0s...")
                     pydirectinput.keyDown("w")
                     try:
                         t_w = time.time()
@@ -1771,92 +2207,210 @@ class SeriaEngineV2:
             self.release_movement_keys()
             time.sleep(0.2)
 
-        # 2. Tap liên tục chuột vào khoảng giữa màn hình hơi xuống dưới (683, 520) để thoát ải
-        self.log("-> Tap liên tục chuột vào vị trí giữa-dưới màn hình (683, 520) để thoát ải...")
-        self.spam_click(683, 520, count=30, interval=0.08, label="Spam thoát ải Khe Nứt")
-        time.sleep(0.5)
+        if use_victory_detect and victory_seen:
+            self._sleep_hotkeys(0.8)
+            self.log("-> Bấm 1 lần vào dòng [sau sẽ tự động đóng phó bản] (683, 735) thoát ải...")
+            self.click(683, 735, delay=0.8, move_wait=0.20, label="Tắt bảng Chiến Thắng Cõi")
+            still_open, _ = self.is_coi_victory_open(threshold=0.72)
+            if still_open:
+                self.log("-> Bảng Chiến Thắng vẫn còn -> Bấm thêm 1 lần (683, 735) đóng hẳn...")
+                self.click(683, 735, delay=0.8, move_wait=0.20, label="Tắt hẳn bảng Chiến Thắng Cõi")
+            self.wait_for_lobby_loaded(min_wait=3.0, timeout=22.0, stable_hits=2, post_buffer=1.2)
+        else:
+            # 2. Tap liên tục chuột vào khoảng giữa màn hình hơi xuống dưới (683, 520) để thoát ải
+            self.log("-> Tap liên tục chuột vào vị trí giữa-dưới màn hình (683, 520) để thoát ải...")
+            self.spam_click(683, 520, count=30, interval=0.08, label="Spam thoát ải Khe Nứt")
+            time.sleep(0.5)
 
-        # 3. Bước 18: Trong 7.0s chờ load màn hình thoát ải về Màn Hình Chính, tiếp tục tap chuột liên tục tại (683, 520)
-        self.log("-> Chờ load về Màn Hình Chính: tiếp tục tap chuột liên tục trong 7.0s tại (683, 520)...")
-        self.force_foreground()
-        try:
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        except Exception:
-            pass
-        win32api.SetCursorPos((683, 520))
-        pydirectinput.moveTo(683, 520)
-        t_exit = time.time()
-        while time.time() - t_exit < 7.0:
-            self.check_hotkeys()
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            time.sleep(0.05)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            time.sleep(0.15)
+            # 3. Bước 18: Trong 7.0s chờ load màn hình thoát ải về Màn Hình Chính, tiếp tục tap chuột liên tục tại (683, 520)
+            self.log("-> Chờ load về Màn Hình Chính: tiếp tục tap chuột liên tục trong 7.0s tại (683, 520)...")
+            self.force_foreground()
+            try:
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            except Exception:
+                pass
+            win32api.SetCursorPos((683, 520))
+            pydirectinput.moveTo(683, 520)
+            t_exit = time.time()
+            while time.time() - t_exit < 7.0:
+                self.check_hotkeys()
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+                time.sleep(0.05)
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+                time.sleep(0.15)
 
         self.force_foreground()
-        self.click(683, 520, delay=0.40, move_wait=0.10, label="Kích hoạt chuột Sảnh", clicks=1)
+        self.press_key('space', hold=0.10, delay=0.40)
         self.check_and_close_popups()
 
         self.log("[OK] Đã hoàn thành toàn bộ ải Cõi Hư Không (Khe Nứt) và trở về Sảnh Chính an toàn!")
         return True
 
+    def is_dungeon_reward_open(self, threshold=0.72):
+        """
+        Nhận diện bằng hình ảnh bảng nhận thưởng cuối ải (Chinh Phạt / Ngục Tối)
+        qua 2 cụm chữ cố định: 'Thời gian lần này' & 'Phần thưởng'.
+        """
+        checks = [
+            ("reward_thoi_gian", (780, 275, 1000, 370)),
+            ("reward_phan_thuong", (780, 405, 990, 500)),
+        ]
+        for tpl_name, bbox in checks:
+            tpl = self.templates.get(tpl_name)
+            if tpl is None:
+                continue
+            screen = self.capture_screen(bbox)
+            if screen is None or screen.size == 0:
+                continue
+            scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+            tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+            sh, sw = scr_gray.shape[:2]
+            th, tw = tpl_gray.shape[:2]
+            best = 0.0
+            for sc in (0.90, 0.95, 1.00, 1.05, 1.10):
+                nw = max(10, int(tw * sc))
+                nh = max(8, int(th * sc))
+                if nw >= sw or nh >= sh:
+                    continue
+                rt = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+                res = cv2.matchTemplate(scr_gray, rt, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, _ = cv2.minMaxLoc(res)
+                if mx > best:
+                    best = float(mx)
+            if best >= threshold:
+                return True, best, tpl_name
+        return False, 0.0, ""
+
+    def wait_for_dungeon_reward_and_close(self, stage_label="Ải", press_p=True, timeout=60.0):
+        """
+        Chờ bảng nhận thưởng xuất hiện (tương đương Boss đã clear hoàn toàn),
+        tap chuột 1 lần vào dòng 'sau tự động đóng giao diện' (1095, 735), đợi 2.0s rồi thoát về Sảnh.
+        """
+        self.log(f"-> [{stage_label}] Chờ bảng nhận thưởng xuất hiện (quét ảnh thông minh, tối đa {timeout:.0f}s)...")
+        t_start = time.time()
+        last_p = 0.0
+        reward_seen = False
+
+        while time.time() - t_start < timeout:
+            self.check_hotkeys()
+            found, score, matched = self.is_dungeon_reward_open(threshold=0.72)
+            if found:
+                elapsed = time.time() - t_start
+                self.log(f"-> [OK] Đã phát hiện bảng nhận thưởng {stage_label} sau {elapsed:.1f}s ({matched}, score={score:.2f})!")
+                reward_seen = True
+                break
+            if press_p and (time.time() - last_p) >= 1.0:
+                self.press_key('p', hold=0.05, delay=0.08)
+                last_p = time.time()
+            self._sleep_hotkeys(0.40)
+
+        if reward_seen:
+            self._sleep_hotkeys(0.8)
+            self.log("-> Bấm 1 lần vào dòng [sau tự động đóng giao diện] (1095, 735) tắt bảng thưởng...")
+            self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt bảng thưởng")
+            # Kiểm tra lại 1 nhịp: nếu cú đầu chỉ skip hiệu ứng bung đồ thì bấm thêm 1 lần cho đóng hẳn
+            still_open, _, _ = self.is_dungeon_reward_open(threshold=0.72)
+            if still_open:
+                self.log("-> Bảng thưởng vẫn còn -> Bấm thêm 1 lần (1095, 735) đóng hẳn...")
+                self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt hẳn bảng thưởng")
+            self.log("-> Đợi 1.0s ổn định rồi thoát về Sảnh...")
+            self._sleep_hotkeys(1.0)
+        else:
+            self.log(f"[!] Hết {timeout:.0f}s chưa thấy bảng thưởng {stage_label} -> Click dự phòng (1095, 735) x2 rồi thoát về Sảnh...")
+            self.click(1095, 735, delay=0.8, move_wait=0.20, label="Dự phòng tắt thưởng")
+            self.click(1095, 735, delay=0.8, move_wait=0.20, label="Dự phòng tắt thưởng 2")
+            self._sleep_hotkeys(1.0)
+
     # --------------------------------------------------------------------------
-    # ĐI ẢI CHINH PHẠT (QUY TRÌNH ĐẦY ĐỦ GHÉP VỚI BOT 4 NGƯỜI)
+    # ĐI ẢI CHINH PHẠT (QUY TRÌNH ĐẦY ĐỦ FULL MẮT THẦN)
     # --------------------------------------------------------------------------
-    def run_chinh_phat_once(self):
-        self.log("\n=== [ĐI ẢI CHINH PHẠT: GHÉP VỚI BOT 4 NGƯỜI] ===")
-        if not self._matchmake_stage_with_reset("Chinh Phạt", self._open_chinh_phat_team):
+    def run_chinh_phat_once(self, use_reward_detect=True):
+        mode_tag = " [FULL MẮT THẦN]" if use_reward_detect else ""
+        self.log(f"\n=== [ĐI ẢI CHINH PHẠT{mode_tag}] ===")
+        if not self._matchmake_stage_with_reset(
+            "Chinh Phạt",
+            self._open_chinh_phat_team,
+            require_4_bots=getattr(self, "filter_bots_cp_nt", False),
+        ):
             return False
 
-        self.log("-> Đang load vào ải Chinh Phạt (chờ 5.0s & bấm P skip cutscene)...")
-        time.sleep(5.0)
-        # Bấm P liên tục bỏ qua cutscene mở màn sớm
-        for _ in range(8):
-            self.check_hotkeys()
-            self.press_key('p', hold=0.07, delay=0.15)
+        if use_reward_detect:
+            if not self.wait_for_dungeon_entered(stage_label="Chinh Phạt", min_wait=2.5, timeout=18.0, post_buffer=0.6):
+                self.log("-> [Hủy lượt] Chưa vào được ải Chinh Phạt (có thể có người từ chối / hủy ghép) -> Thoát phòng chờ & giữ nguyên lượt!")
+                if not self.is_lobby_loaded(threshold=0.62)[0]:
+                    self.press_esc(delay=1.2)
+                    self.press_esc(delay=1.2)
+                return False
+        else:
+            self.log("-> Đang load vào ải Chinh Phạt (chờ 5.0s & bấm P skip cutscene)...")
+            time.sleep(5.0)
+            # Bấm P liên tục bỏ qua cutscene mở màn sớm
+            for _ in range(8):
+                self.check_hotkeys()
+                self.press_key('p', hold=0.07, delay=0.15)
 
         # Di chuyển thẳng khoảng 6s rồi ngừng chạy theo yêu cầu (Bản 00:27 ổn định)
         self.log("-> Đang trong ải: Di chuyển thẳng (giữ W ~6s) & bấm P bỏ qua cutscene...")
         self.move_forward_continuous(seconds=6.0, press_p_interval=0.75)
 
-        # Kéo dài thời gian chờ đồng đội / Bot hạ Boss dứt điểm (chờ 24s)
-        self.log("-> Đang trong ải: Dừng chạy, chờ đồng đội / Bot hạ gục Boss (24s)...")
-        for _ in range(24):
-            self.check_hotkeys()
-            self.press_key('p', hold=0.05, delay=0.10)
-            time.sleep(0.9)
+        if use_reward_detect:
+            self.wait_for_dungeon_reward_and_close(stage_label="Chinh Phạt", press_p=True, timeout=60.0)
+        else:
+            # Kéo dài thời gian chờ đồng đội / Bot hạ Boss dứt điểm (chờ 30s)
+            self.log("-> Đang trong ải: Dừng chạy, chờ đồng đội / Bot hạ gục Boss (30s)...")
+            for _ in range(30):
+                self.check_hotkeys()
+                self.press_key('p', hold=0.05, delay=0.10)
+                time.sleep(0.9)
 
-        self.log("-> Spam click tắt bảng phần thưởng / Rank S nhanh dứt khoát...")
-        self.spam_click(683, 720, count=25, interval=0.07, label="Spam tắt thưởng/Rank S")
-        time.sleep(1.0)
+            self.log("-> Spam click tắt bảng phần thưởng / Rank S nhanh dứt khoát...")
+            self.spam_click(683, 720, count=25, interval=0.07, label="Spam tắt thưởng/Rank S")
+            self.log("-> Đợi thêm 6.0s ổn định rồi mới bấm ESC thoát ải...")
+            self._sleep_hotkeys(6.0)
 
-        self.reload_current_char_to_lobby()
+        self.reload_current_char_to_lobby(use_smart_vision=use_reward_detect)
         return True
 
     # --------------------------------------------------------------------------
-    # ĐI ẢI NGỤC TỐI (QUY TRÌNH ĐẦY ĐỦ GHÉP VỚI BOT 4 NGƯỜI)
+    # ĐI ẢI NGỤC TỐI (QUY TRÌNH ĐẦY ĐỦ FULL MẮT THẦN)
     # --------------------------------------------------------------------------
-    def run_nguc_toi_once(self):
-        self.log("\n=== [ĐI ẢI NGỤC TỐI: GHÉP VỚI BOT 4 NGƯỜI] ===")
-        if not self._matchmake_stage_with_reset("Ngục Tối", self._open_nguc_toi_team):
+    def run_nguc_toi_once(self, use_reward_detect=True):
+        mode_tag = " [FULL MẮT THẦN]" if use_reward_detect else ""
+        self.log(f"\n=== [ĐI ẢI NGỤC TỐI{mode_tag}] ===")
+        if not self._matchmake_stage_with_reset(
+            "Ngục Tối",
+            self._open_nguc_toi_team,
+            require_4_bots=getattr(self, "filter_bots_cp_nt", False),
+        ):
             return False
 
-        self.log("-> Đang load vào ải Ngục Tối (chờ 9.0s ổn định màn hình)...")
-        time.sleep(9.0)
+        if use_reward_detect:
+            if not self.wait_for_dungeon_entered(stage_label="Ngục Tối", min_wait=2.5, timeout=18.0, post_buffer=0.6):
+                self.log("-> [Hủy lượt] Chưa vào được ải Ngục Tối (có thể có người từ chối / hủy ghép) -> Thoát phòng chờ & giữ nguyên lượt!")
+                if not self.is_lobby_loaded(threshold=0.62)[0]:
+                    self.press_esc(delay=1.2)
+                    self.press_esc(delay=1.2)
+                return False
+        else:
+            self.log("-> Đang load vào ải Ngục Tối (chờ 9.0s ổn định màn hình)...")
+            time.sleep(9.0)
 
         # Di chuyển W tới trước 2.5s rồi chờ đồng đội / Bot hạ Boss (giữ nguyên gốc)
         self.move_forward(seconds=2.5)
 
-        self.log("-> Đang trong ải: Kéo dài thời gian chờ đồng đội / Bot hạ gục Boss (32s)...")
-        for _ in range(32):
-            self.check_hotkeys()
+        if use_reward_detect:
+            self.wait_for_dungeon_reward_and_close(stage_label="Ngục Tối", press_p=False, timeout=60.0)
+        else:
+            self.log("-> Đang trong ải: Kéo dài thời gian chờ đồng đội / Bot hạ gục Boss (32s)...")
+            for _ in range(32):
+                self.check_hotkeys()
+                time.sleep(1.0)
+
+            self.log("-> Spam click tắt bảng phần thưởng nhanh dứt khoát...")
+            self.spam_click(683, 720, count=25, interval=0.07, label="Spam tắt thưởng Ngục")
             time.sleep(1.0)
 
-        self.log("-> Spam click tắt bảng phần thưởng nhanh dứt khoát...")
-        self.spam_click(683, 720, count=25, interval=0.07, label="Spam tắt thưởng Ngục")
-        time.sleep(1.0)
-
-        self.reload_current_char_to_lobby()
+        self.reload_current_char_to_lobby(use_smart_vision=use_reward_detect)
         return True
 
     # --------------------------------------------------------------------------
@@ -2568,6 +3122,222 @@ class SeriaEngineV2:
         self.press_esc(delay=1.6)
         self.log(f"[OK] Đã hoàn thành Mua Giấy Phép (Chinh Phạt x{cp_qty} & Ngục Tối x{nt_qty})!")
 
+    # --------------------------------------------------------------------------
+    # BẢN ĐỒ THÔNG MINH & DI CHUYỂN TỚI THƯƠNG HỘI (GULRAD)
+    # --------------------------------------------------------------------------
+    def get_screen_pixel_rgb(self, x, y):
+        """Lấy màu RGB tại tọa độ (x, y) trên màn hình game 1366x768."""
+        img = self.capture_screen((x, y, x + 1, y + 1))
+        if img is None or img.size == 0:
+            return None
+        b, g, r = img[0, 0]
+        return (int(r), int(g), int(b))
+
+    def is_local_map_open(self):
+        """
+        Phân biệt Map Khu Vực (ngoài trời) vs Map Thế Giới (trong Quán Bar):
+        - Tại (100, 300) cột trái: Map Khu Vực tối sẫm (RGB < 90), Map Thế Giới sáng kem (> 180).
+        - Tại (1178, 714) nút Map Thế Giới: Map Khu Vực tối sẫm (RGB < 100).
+        """
+        rgb_left = self.get_screen_pixel_rgb(100, 300)
+        if rgb_left and rgb_left[0] < 90 and rgb_left[1] < 90 and rgb_left[2] < 90:
+            return True
+        rgb_btn = self.get_screen_pixel_rgb(1178, 714)
+        if rgb_btn and rgb_btn[0] < 100 and rgb_btn[1] < 100 and rgb_btn[2] < 100:
+            return True
+        return False
+
+    def is_world_map_open(self):
+        """Kiểm tra Bản Đồ Thế Giới có đang mở (nền sáng trắng/kem tại góc trên trái & dưới phải)."""
+        rgb_left = self.get_screen_pixel_rgb(100, 300)
+        rgb_btn = self.get_screen_pixel_rgb(1178, 714)
+        left_bright = bool(rgb_left and rgb_left[0] > 165 and rgb_left[1] > 165 and rgb_left[2] > 155)
+        btn_bright = bool(rgb_btn and rgb_btn[0] > 165 and rgb_btn[1] > 165 and rgb_btn[2] > 155)
+        return left_bright and btn_bright
+
+    def _sleep_hotkeys(self, seconds):
+        t0 = time.time()
+        while time.time() - t0 < seconds:
+            self.check_hotkeys()
+            time.sleep(0.1)
+
+    def go_to_mien_hu_khong(self):
+        """
+        Cơ cấu mở Map thông minh đưa nhân vật về Miền Hư Không:
+        - Bấm phím M -> kiểm tra Map Khu Vực hay Map Thế Giới:
+          + Nếu Map Khu Vực: bấm [Map Thế Giới] (1178, 714) -> bấm [Miền Hư Không] (485, 561).
+          + Nếu Map Thế Giới (trong Quán Bar): bấm thẳng [Miền Hư Không] (485, 561).
+        - Nếu đang ở sẵn Miền Hư Không (map không tự đóng sau khi bấm) -> bấm (37, 64) đóng map an toàn.
+        - Nếu chuyển cảnh -> chờ load map ổn định.
+        """
+        self.log("-> [Bước 1 - Map] Bấm phím [M] mở Bản Đồ kiểm tra vị trí...")
+        self.force_foreground()
+        self.press_key('m', hold=0.20, delay=2.2)
+
+        if self.is_local_map_open():
+            self.log("-> Phát hiện Map Khu Vực (ngoài trời) -> Bấm [Map Thế Giới] (1178, 714)...")
+            self.click_coord("btn_map_the_gioi", delay=2.2, move_wait=0.30)
+        else:
+            self.log("-> Phát hiện Map Thế Giới đã mở sẵn (trong Quán Bar)!")
+
+        self.log("-> Bấm chọn khu vực [Miền Hư Không] (485, 561)...")
+        self.click_coord("mien_hu_khong", delay=2.2, move_wait=0.30)
+
+        # Nếu đang đứng sẵn ở Miền Hư Không thì Bản Đồ Thế Giới vẫn còn mở trên màn hình -> đóng map lại
+        if self.is_world_map_open():
+            self.log("-> Nhân vật đã đứng sẵn ở [Miền Hư Không] -> Đóng Bản Đồ (37, 64)...")
+            self.click_coord("btn_thoat_so", delay=1.8, move_wait=0.25)
+            # Nếu vẫn còn màn hình Map Khu Vực ở dưới thì đóng thêm 1 lần
+            if self.is_local_map_open():
+                self.click_coord("btn_thoat_so", delay=1.5, move_wait=0.25)
+        else:
+            self.log("-> Đang dịch chuyển về [Miền Hư Không] (Mắt Thần Sảnh chờ load xong)...")
+            self.wait_for_lobby_loaded(min_wait=2.5, timeout=22.0, stable_hits=2, post_buffer=0.8)
+            self.force_foreground()
+            self.press_key('space', hold=0.10, delay=0.40)
+            self.check_and_close_popups()
+
+    def find_nhan_finni_tab(self, threshold=0.74):
+        """
+        Tìm mục [Nhận Finni] ở cột trái bảng Phúc Lợi bằng nhận diện hình ảnh đa tỷ lệ.
+        Hỗ trợ cả 2 trạng thái: đã chọn (chữ đen nền trắng) & chưa chọn (chữ trắng nền xanh).
+        """
+        tpl = self.templates.get("nhan_finni")
+        if tpl is None:
+            self.log("[!] Thiếu template hình ảnh 'nhan_finni'!")
+            return False, 0, 0, 0.0
+
+        bbox = (30, 160, 310, 640)
+        screen = self.capture_screen(bbox)
+        if screen is None or screen.size == 0:
+            return False, 0, 0, 0.0
+
+        scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+        tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+        tpl_inv = 255 - tpl_gray
+        sh, sw = scr_gray.shape[:2]
+        th, tw = tpl_gray.shape[:2]
+
+        best_score = -1.0
+        best_cx, best_cy = 0, 0
+        best_mode = "normal"
+
+        for mode_name, cur_tpl in (("selected", tpl_gray), ("unselected", tpl_inv)):
+            for sc in np.arange(0.60, 1.24, 0.04):
+                nw = max(12, int(tw * sc))
+                nh = max(8, int(th * sc))
+                if nw >= sw or nh >= sh:
+                    continue
+                resized = cv2.resize(cur_tpl, (nw, nh), interpolation=cv2.INTER_AREA if sc < 1.0 else cv2.INTER_LINEAR)
+                res = cv2.matchTemplate(scr_gray, resized, cv2.TM_CCOEFF_NORMED)
+                _, max_val, _, max_loc = cv2.minMaxLoc(res)
+                if max_val > best_score:
+                    best_score = float(max_val)
+                    best_cx = bbox[0] + max_loc[0] + nw // 2
+                    best_cy = bbox[1] + max_loc[1] + nh // 2
+                    best_mode = mode_name
+
+        if best_score >= threshold:
+            self.log(f"-> [OK] Tìm thấy mục [Nhận Finni] ({best_mode}) tại ({best_cx}, {best_cy}) (độ khớp {best_score:.2f})!")
+            return True, best_cx, best_cy, best_score
+
+        self.log(f"[!] Chưa thấy mục [Nhận Finni] (max score {best_score:.2f} < {threshold}).")
+        return False, 0, 0, best_score
+
+    def _teleport_to_thuong_hoi_via_finni(self, pass_idx=1, wait_after=5.0):
+        """Mở Phúc Lợi -> Tìm ảnh Nhận Finni -> Bấm Like hiện tại -> Xác nhận đến Thương Hội."""
+        self.log(f"\n-> [Thương Hội - Lần {pass_idx}/2] Mở Phúc Lợi (1090, 82)...")
+        self.click_coord("btn_phuc_loi_sanh", delay=2.0, move_wait=0.28)
+
+        found, fx, fy, _ = self.find_nhan_finni_tab(threshold=0.74)
+        if not found:
+            # Thử cuộn nhẹ cột trái xuống nếu mục Nhận Finni nằm khuất phía dưới
+            self.log("-> Thử kéo cột trái Phúc Lợi xuống tìm [Nhận Finni]...")
+            self.mouse_drag(150, 520, 150, 260, steps=12, step_delay=0.02, post_wait=0.5, label="Kéo cột Phúc Lợi")
+            found, fx, fy, _ = self.find_nhan_finni_tab(threshold=0.74)
+
+        if not found:
+            self.log(f"[!] Không tìm thấy mục [Nhận Finni] ở Lần {pass_idx}. Thoát bảng Phúc Lợi...")
+            self.press_esc(delay=1.2)
+            return False
+
+        self.click(fx, fy, delay=1.5, move_wait=0.25, label="Chọn Nhận Finni")
+        self.log("-> Bấm [Like hiện tại] (1198, 522)...")
+        self.click_coord("btn_like_hien_tai", delay=1.5, move_wait=0.25)
+        self.log("-> Bấm [Xác nhận đến Thương Hội] (876, 520)...")
+        self.click_coord("btn_xac_nhan_thuong_hoi", delay=0.5, move_wait=0.25)
+        self.log(f"-> Chờ dịch chuyển & xoay camera ổn định ({wait_after:.1f}s)...")
+        self._sleep_hotkeys(wait_after)
+        return True
+
+    def run_move_to_thuong_hoi(self, max_run_seconds=15.0):
+        """
+        Quy trình di chuyển tới NPC Gulrad & mở Sạp Thương Hội:
+        1. Mở Map thông minh đưa nhân vật về Miền Hư Không.
+        2. Phúc Lợi (1090, 82) -> tìm ảnh Nhận Finni -> Like hiện tại (1198, 522) -> Xác nhận (876, 520) [Lần 1 - chờ 10s].
+        3. Lặp lại bước 2 thêm 1 lần nữa [Lần 2] để xoay thẳng camera hướng trực tiếp về Thương Hội.
+        4. Bỏ Shift, chỉ giữ W đi thẳng, vừa đi vừa tap F liên tục cho tới khi xuất hiện
+           bảng tương tác Gulrad (nhận diện nút 'Thương Hội') -> dừng đi -> bấm Sạp Thương Hội (1056, 376).
+        """
+        self.log("\n=== [DI CHUYỂN ĐẾN THƯƠNG HỘI & MỞ SẠP] ===")
+        self.force_foreground()
+
+        # Bước 1: Đưa về Miền Hư Không
+        self.go_to_mien_hu_khong()
+
+        # Bước 2: Lần 1 (dịch chuyển tới gần teleport gần Thương Hội - chờ load map 10.0s)
+        if not self._teleport_to_thuong_hoi_via_finni(pass_idx=1, wait_after=10.0):
+            return False
+
+        # Bước 3: Lần 2 (xoay thẳng camera về trực diện Thương Hội)
+        if not self._teleport_to_thuong_hoi_via_finni(pass_idx=2, wait_after=2.5):
+            return False
+
+        # Bước 4: Bỏ Shift, chỉ giữ W đi thẳng tới Thương Hội, vừa đi vừa tap F đến khi thấy bảng Gulrad
+        self.log("-> [Bước 4] Giữ [W] đi thẳng tới Thương Hội (không bấm Shift), vừa đi vừa tap [F] liên tục...")
+        self.force_foreground()
+
+        dialog_bbox = (880, 260, 1260, 480)
+        opened_gulrad = False
+        pydirectinput.keyDown("w")
+        try:
+            t_start = time.time()
+            last_f = 0.0
+            while time.time() - t_start < max_run_seconds:
+                self.check_hotkeys()
+                now = time.time()
+                if now - last_f >= 0.25:
+                    pydirectinput.keyDown("f")
+                    time.sleep(0.05)
+                    pydirectinput.keyUp("f")
+                    last_f = time.time()
+
+                found, cx, cy, score, sc = self.find_template_multiscale(
+                    "sap_thuong_hoi_btn",
+                    bbox=dialog_bbox,
+                    threshold=0.70,
+                    scale_min=0.75,
+                    scale_max=1.20,
+                    scale_step=0.05,
+                )
+                if found:
+                    self.log(f"-> [OK] Đã hiện bảng tương tác Gulrad [Thương Hội] tại ({cx}, {cy}) (score {score:.2f}, {sc:.2f}x)!")
+                    opened_gulrad = True
+                    break
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+
+        if not opened_gulrad:
+            self.log(f"[!] Hết {max_run_seconds:.1f}s chạy tới Thương Hội mà chưa thấy bảng tương tác Gulrad.")
+            return False
+
+        self._sleep_hotkeys(0.4)
+        self.log("-> Bấm chọn [Sạp Thương Hội] (1056, 376)...")
+        self.click_coord("btn_sap_thuong_hoi", delay=1.8, move_wait=0.25)
+        self.log("[OK] Đã di chuyển tới Thương Hội và mở Sạp Thương Hội thành công!")
+        return True
+
 
 # ==============================================================================
 # GIAO DIỆN ĐIỀU KHIỂN TINH GỌN (TKINTER GUI V2)
@@ -2622,6 +3392,8 @@ class AutoSeriaV2App:
         self.total_chars_var = tk.IntVar(value=7)
         self.start_slot_var = tk.IntVar(value=1)
         self.already_in_lobby_var = tk.BooleanVar(value=True)
+        self.run_mode_var = tk.StringVar(value="🔁 Theo Giai Đoạn (Mới)")
+        self.filter_bots_cp_nt_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="Sẵn sàng")
 
         self.slot_vars = {}
@@ -2778,12 +3550,31 @@ class AutoSeriaV2App:
         tk.Label(top_r1, text="[F5: Pause | F12: Dừng]", fg="#ef4444", font=("Segoe UI", 8, "bold")).pack(side="right", padx=2)
 
         top_r2 = ttk.Frame(top_bar)
-        top_r2.pack(fill="x", padx=6, pady=(2, 4))
+        top_r2.pack(fill="x", padx=6, pady=(2, 2))
         ttk.Checkbutton(
             top_r2,
-            text="Đang ở sẵn Sảnh con này (Không đổi ở con đầu)",
+            text="Đang ở sẵn Sảnh con này",
             variable=self.already_in_lobby_var,
         ).pack(side="left", padx=2)
+        ttk.Checkbutton(
+            top_r2,
+            text="Lọc 4 Bot (CP/Ngục)",
+            variable=self.filter_bots_cp_nt_var,
+            command=lambda: setattr(self.engine, "filter_bots_cp_nt", self.filter_bots_cp_nt_var.get()),
+        ).pack(side="left", padx=(10, 2))
+
+        top_r3 = ttk.Frame(top_bar)
+        top_r3.pack(fill="x", padx=6, pady=(1, 4))
+        ttk.Label(top_r3, text="Kiểu chạy Full Auto:", font=("Segoe UI", 8, "bold")).pack(side="left", padx=(2, 4))
+        cbo_run_mode = ttk.Combobox(
+            top_r3,
+            values=["🔁 Theo Giai Đoạn (Mới)", "👤 Hết Từng NV (Cũ)"],
+            textvariable=self.run_mode_var,
+            width=24,
+            state="readonly"
+        )
+        cbo_run_mode.pack(side="left", padx=2)
+        tk.Label(top_r3, text="(Cõi luôn lọc 4 Bot)", fg="#64748b", font=("Segoe UI", 8, "italic")).pack(side="left", padx=6)
 
         # BẢNG 12 SLOT DẠNG LƯỚI CĂN THẲNG CỘT
         slots_frame = ttk.LabelFrame(tab_main, text=" Cấu hình từng nhân vật ")
@@ -2843,7 +3634,7 @@ class AutoSeriaV2App:
         ttk.Label(test_row1, text="Slot test:", font=("Segoe UI", 8, "bold")).pack(side="left", padx=3)
         ttk.Spinbox(test_row1, from_=1, to=12, textvariable=self.test_slot_var, width=4).pack(side="left", padx=3)
         ttk.Button(test_row1, text="▶ Đổi NV (Thay Thế)", command=lambda: self.run_test_switch(is_direct=False)).pack(side="left", padx=4, fill="x", expand=True)
-        ttk.Button(test_row1, text="⬆ Test Về Slot 1", command=self.run_test_return_slot_1).pack(side="left", padx=4, fill="x", expand=True)
+        ttk.Button(test_row1, text="🏪 Test Thương Hội", command=self.run_test_thuong_hoi).pack(side="left", padx=4, fill="x", expand=True)
 
         test_row2 = ttk.Frame(test_frame)
         test_row2.pack(fill="x", padx=5, pady=3)
@@ -3046,16 +3837,16 @@ class AutoSeriaV2App:
 
         win = tk.Toplevel(self.root)
         self._guide_win = win
-        win.title(f"Hướng Dẫn Sử Dụng AutoCOA (v{self.app_version})")
-        win.geometry("620x640")
-        win.minsize(520, 480)
+        win.title(f"Hướng Dẫn Nhanh - AutoCOA v{self.app_version}")
+        win.geometry("540x500")
+        win.minsize(460, 400)
         win.configure(bg="#0f172a")
 
         hdr = tk.Frame(win, bg="#1e293b", height=42)
         hdr.pack(fill="x", side="top")
         tk.Label(
             hdr,
-            text="ⓘ  HƯỚNG DẪN SỬ DỤNG AUTOCOA CHO NGƯỜI MỚI (A → Z)",
+            text="ⓘ  HƯỚNG DẪN SỬ DỤNG NHANH",
             font=("Segoe UI", 10, "bold"),
             fg="#38bdf8",
             bg="#1e293b",
@@ -3075,45 +3866,27 @@ class AutoSeriaV2App:
         guide_text.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         content = (
-            "1. CHUẨN BỊ TRONG GAME (BẮT BUỘC TRƯỚC KHI CHẠY)\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "• Mở game Crystal of Atlan ở chế độ Cửa Sổ độ phân giải 1366x768.\n"
-            "• Cài đặt giao diện điều khiển trong game về chế độ Mobile (nút chuẩn 1366x768).\n"
-            "• Đưa nhân vật đứng sẵn tại Sảnh Chính (đóng hết các bảng sự kiện/popup).\n"
-            "• Mở Tool AutoCOA → bấm nút [📌 Ghim Game] để tool tự kéo game về góc (0, 0).\n"
-            "• Không thu nhỏ (minimize) cửa sổ game và không che khuất cửa sổ game.\n\n"
-            "2. CÀI ĐẶT NHANH TRÊN 3 TAB CỦA TOOL\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "▶ Tab 1 [⚙ Cấu Hình & Chạy]:\n"
-            "  • Tổng NV: Nhập ĐÚNG tổng số nhân vật thực tế trên tài khoản (VD: acc 12 con nhập 12, acc 7 con nhập 7).\n"
-            "  • Từ NV: Slot muốn bắt đầu chạy (bình thường để 1).\n"
-            "  • Đang ở sẵn Sảnh con này: Tick chọn nếu nhân vật bắt đầu đang đứng sẵn trong Sảnh (tool sẽ chạy luôn không đổi NV ở con đầu).\n"
-            "  • Tốc độ: Khuyên dùng [⚖ Chuẩn (1.0x)]. Máy mạnh có thể chọn [⚡ Nhanh (0.75x)]; mạng/máy hơi chậm chọn [🛡 Chậm (1.30x)].\n"
-            "  • Bảng 12 Slot: Tick [Bật] cho các slot muốn chạy; tick [CP] (Chinh Phạt), [Ngục] (Ngục Tối), [Cõi] (Cõi Hư Không), [Daily] và chỉnh số lượt [SL].\n\n"
-            "▶ Tab 2 [🎁 Tùy Chọn Daily]:\n"
-            "  • Tick các mục muốn làm: Phúc Lợi, Pin, Hạm Đội, Thư, Kho, Sổ Tay, Vé Sạp, Vé Số (5 vé), Mở Hộp/Chìa, Gửi Bán Vàng (x8), Mua Giấy Phép.\n"
-            "  • Lưu ý thông minh: Nếu tick mục [11. Mua Giấy Phép], tool sẽ tự mua Giấy Phép Săn Bắt (x35) & Hợp Đồng Truy Lùng (x28) TRƯỚC KHI đi Chinh Phạt / Ngục Tối (chỉ mua 1 lần duy nhất cho mỗi nhân vật, không mua khi đi Cõi và không mua lặp lại ở cuối Daily).\n\n"
-            "▶ Tab 3 [💎 Hộp Tinh Thể & Chìa]:\n"
-            "  • Chọn loại Hộp cần mua (Hộp 1 / Hộp 2 / Cả 2 / Tắt), tick [Đổi] và nhập số lần mở cho từng chìa (L8, T8, S8, H4, K8, D8, Q8, V8).\n\n"
-            "3. QUY TRÌNH CHẠY TỰ ĐỘNG KHI BẤM [🚀 BẮT ĐẦU]\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "Tool chạy lần lượt theo 4 giai đoạn nối tiếp (giai đoạn nào không bật sẽ tự bỏ qua):\n"
-            "  • Giai đoạn 1 — CHINH PHẠT: Chạy từ Slot bắt đầu → Slot cuối.\n"
-            "  • Giai đoạn 2 — NGỤC TỐI: Tự quay về Slot 1 → chạy toàn bộ NV bật Ngục.\n"
-            "  • Giai đoạn 3 — CÕI HƯ KHÔNG: Tự quay về Slot 1 → chạy toàn bộ NV bật Cõi.\n"
-            "  • Giai đoạn 4 — DAILY TỔNG HỢP: Tự quay về Slot 1 → chạy Daily toàn bộ NV.\n"
-            "• Nút [⚡ CHẠY NV HIỆN TẠI]: Chỉ chạy gộp cho duy nhất nhân vật đang đứng ở Sảnh (không đổi nhân vật).\n"
-            "• Cơ chế lọc 4 Bot: Khi ghép ải dưới 4 người, tool tự bấm Từ Chối, chờ 6s ghép lại và giữ nguyên lượt (không mất lượt).\n\n"
-            "4. PHÍM TẮT & CÁCH CHẠY TIẾP KHI GẶP SỰ CỐ\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "• Phím [F5]: Tạm dừng / Tiếp tục.\n"
-            "• Phím [F12]: Dừng khẩn cấp ngay lập tức (dùng được cả khi đang chạy hoặc đang tạm dừng).\n"
-            "• Không di chuyển chuột hay bấm phím khi tool đang chạy (muốn thao tác tay hãy bấm F5 trước).\n"
-            "• Ví dụ đang đi Ngục Tối tới Slot 8 bị lỗi và muốn chạy tiếp:\n"
-            "  1) Bấm F12 dừng tool.\n"
-            "  2) Tắt cột [CP] (vì đã chạy xong), giữ bật [Ngục], [Cõi], [Daily].\n"
-            "  3) Đổi [Từ NV] thành 8, tick [Đang ở sẵn Sảnh con này] (nếu đang ở Slot 8).\n"
-            "  4) Bấm [🚀 BẮT ĐẦU] → Tool chạy tiếp Ngục từ Slot 8 → 12, sau đó tự quay về Slot 1 chạy đủ Cõi và Daily cho toàn bộ nhân vật!\n"
+            "1. CHUẨN BỊ TRƯỚC KHI CHẠY\n"
+            "• Mở game chế độ Cửa Sổ 1366x768, giao diện Mobile.\n"
+            "• Đưa nhân vật ra Sảnh Chính, đóng hết bảng sự kiện.\n"
+            "• Bấm [📌 Ghim Game] trên tool (không thu nhỏ cửa sổ game).\n\n"
+            "2. CÀI ĐẶT NHANH\n"
+            "• Tổng NV: Nhập đúng số nhân vật của acc (VD: 7 hoặc 12).\n"
+            "• Từ NV: Slot muốn bắt đầu (bình thường để 1).\n"
+            "• Đang ở sẵn Sảnh: Tick nếu con bắt đầu đã đứng sẵn ở Sảnh.\n"
+            "• Kiểu chạy:\n"
+            "  - Theo Giai Đoạn: Xong CP cả acc → Ngục → Cõi → Daily.\n"
+            "  - Hết Từng NV: Xong hết 4 thứ cho từng con rồi mới đổi.\n"
+            "• Lọc 4 Bot (CP/Ngục): Tắt = vào trận ngay cho nhanh; Bật = chỉ đi với 4 Bot. (Cõi luôn lọc 4 Bot).\n"
+            "• Bảng 12 Slot: Tick [Bật] và các mục muốn đi (CP, Ngục, Cõi, Daily).\n"
+            "• Tab Daily & Hộp/Chìa: Tick những mục cần làm (nếu tick Mua Giấy Phép, tool tự mua trước khi đi CP/Ngục).\n\n"
+            "3. CHẠY & PHÍM TẮT\n"
+            "• [🚀 BẮT ĐẦU]: Chạy toàn bộ nhân vật đã bật.\n"
+            "• [⚡ CHẠY NV HIỆN TẠI]: Chỉ chạy con đang đứng ở Sảnh.\n"
+            "• [F5]: Tạm dừng / Tiếp tục  |  [F12]: Dừng ngay lập tức.\n"
+            "• Không chạm chuột/phím khi tool đang chạy.\n\n"
+            "4. CHẠY TIẾP KHI LỖI GIỮA CHỪNG\n"
+            "• Bấm F12 dừng → tắt giai đoạn đã xong → chỉnh [Từ NV] đúng con đang dở → bấm [🚀 BẮT ĐẦU].\n"
         )
         guide_text.insert("1.0", content)
         guide_text.configure(state="disabled")
@@ -3141,16 +3914,16 @@ class AutoSeriaV2App:
 
         win = tk.Toplevel(self.root)
         self._changelog_win = win
-        win.title(f"Có Gì Mới - AutoCOA (v{self.app_version})")
-        win.geometry("580x540")
-        win.minsize(480, 400)
+        win.title(f"Có Gì Mới - AutoCOA v{self.app_version}")
+        win.geometry("520x420")
+        win.minsize(440, 340)
         win.configure(bg="#0f172a")
 
         hdr = tk.Frame(win, bg="#1e293b", height=42)
         hdr.pack(fill="x", side="top")
         tk.Label(
             hdr,
-            text=f"🔔  NHẬT KÝ CẬP NHẬT — AUTOCOA v{self.app_version}",
+            text=f"🔔  CẬP NHẬT MỚI — AUTOCOA v{self.app_version}",
             font=("Segoe UI", 10, "bold"),
             fg="#fbbf24",
             bg="#1e293b",
@@ -3169,40 +3942,22 @@ class AutoSeriaV2App:
         )
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
-        v_info = self.get_version_info()
-        live_note = str(v_info.get("changelog", "")).strip()
-        live_header = ""
-        if live_note:
-            live_header = (
-                f"★ GHI CHÚ BẢN HIỆN TẠI (v{v_info.get('version', self.app_version)})\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"• {live_note}\n\n"
-            )
-
         history = (
-            "📌 PHIÊN BẢN v1.1.0 (Mới nhất)\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "• Đổi quy trình Full Auto sang 4 Giai đoạn nối tiếp:\n"
-            "  Chinh Phạt (cả 12 NV) → Quay về Slot 1 → Ngục Tối → Quay về Slot 1 → Cõi Hư Không → Quay về Slot 1 → Daily.\n"
-            "• Thêm cơ chế tự kéo danh sách nhân vật về đầu & quay về Sảnh Slot 1 (kèm nút [⬆ Test Về Slot 1]).\n"
-            "• Nâng cấp thông minh [Từ NV]: Giai đoạn đầu chạy tiếp từ con đang dở khi lỗi, các giai đoạn sau tự chạy đủ từ Slot 1.\n"
-            "• Tự động đưa [Mua Giấy Phép] lên chạy đầu tiên trước khi đi Chinh Phạt / Ngục Tối (chỉ mua 1 lần/NV, không mua khi đi Cõi).\n"
-            "• Sửa triệt để lỗi mất click sau 5–6 nhân vật (bỏ bấm phím ALT trong force_foreground, thay bằng AttachThreadInput chuẩn Windows).\n"
-            "• Chuyển thao tác mở Menu Chiến Đấu sang phím [Tab] (đợi 1.2s ổn định trước khi bấm).\n"
-            "• Tinh chỉnh lộ trình Cõi Hư Không (Bước 4 A 0.75s, Bước 5 D 0.5s trước khi bật ván, Bước 8.4 A 0.75s).\n"
-            "• Thêm nút [ⓘ] Hướng Dẫn Sử Dụng cho người mới và nút [🔔] Nhật Ký Cập Nhật.\n\n"
-            "📌 PHIÊN BẢN v1.0.9\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "• Hoàn thiện Daily 11: Tự nhận diện & Mua Giấy Phép Săn Bắt (x35) + Hợp Đồng Truy Lùng (x28) trong Cửa Hàng Hạm Đội.\n"
-            "• Chuẩn hóa tọa độ nút [+] (1220, 662) và nút [Mua] (1118, 736).\n\n"
-            "📌 PHIÊN BẢN v1.0.8\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "• Thêm Daily 10: Gửi Bán Vàng (Rút Vàng Thường Kho → Gửi Bán x8 → Nạp lại Vàng Thường vào Kho).\n"
-            "• Chuẩn hóa phím tắt: [F5] Tạm dừng/Tiếp tục, [F12] Dừng khẩn cấp (dùng được cả khi đang Pause).\n"
-            "• Tích hợp cột [Cõi] vào bảng 12 nhân vật và đồng bộ cơ chế lọc 4 Bot.\n"
+            "★ Bản v1.2.0 (Mới nhất)\n"
+            "• Nâng cấp tự nhận diện màn hình (Sảnh, Chọn NV, Lối Chơi, Đầu Ải, Bảng Thưởng, Chiến Thắng) → chạy nhanh hơn và hạn chế tối đa lệch thao tác.\n"
+            "• Boss chết xong hiện bảng thưởng là tự đóng và thoát ải ngay, không phải chờ lâu.\n"
+            "• Thoát ải 2 lớp an toàn: nếu ESC lỗi sẽ tự thoát bằng nút Cửa Thoát Ải.\n"
+            "• Thêm chọn Kiểu chạy (Theo Giai Đoạn / Hết Từng NV) và tùy chọn Lọc 4 Bot cho CP/Ngục.\n\n"
+            "★ Bản v1.1.0\n"
+            "• Hỗ trợ chạy 4 giai đoạn nối tiếp (CP → Ngục → Cõi → Daily) tự quay về Slot 1.\n"
+            "• Tự Mua Giấy Phép trước khi đi CP/Ngục (mỗi con chỉ mua 1 lần).\n"
+            "• Sửa lỗi mất click khi chạy nhiều nhân vật & thêm nút Hướng Dẫn / Cập Nhật.\n\n"
+            "★ Bản v1.0.8 – v1.0.9\n"
+            "• Thêm Daily Gửi Bán Vàng (x8) & Mua Giấy Phép Hạm Đội.\n"
+            "• Thêm cột Cõi Hư Không vào bảng 12 slot; đổi phím tắt F5 (Pause) & F12 (Dừng).\n"
         )
 
-        log_box.insert("1.0", live_header + history)
+        log_box.insert("1.0", history)
         log_box.configure(state="disabled")
 
         btn_close = tk.Button(
@@ -3237,6 +3992,8 @@ class AutoSeriaV2App:
             "total_chars": self._safe_int(self.total_chars_var, 7),
             "start_slot": self._safe_int(self.start_slot_var, 1),
             "already_in_lobby": self.already_in_lobby_var.get(),
+            "run_mode": self.run_mode_var.get(),
+            "filter_bots_cp_nt": self.filter_bots_cp_nt_var.get(),
             "speed_mode": self.speed_mode_var.get(),
             "slots": {},
             "box_key_slots": {},
@@ -3285,6 +4042,10 @@ class AutoSeriaV2App:
             self.total_chars_var.set(data.get("total_chars", 7))
             self.start_slot_var.set(data.get("start_slot", 1))
             self.already_in_lobby_var.set(data.get("already_in_lobby", True))
+            self.run_mode_var.set(data.get("run_mode", "🔁 Theo Giai Đoạn (Mới)"))
+            saved_filter = bool(data.get("filter_bots_cp_nt", False))
+            self.filter_bots_cp_nt_var.set(saved_filter)
+            self.engine.filter_bots_cp_nt = saved_filter
             saved_speed = data.get("speed_mode", "⚖ Chuẩn (1.0x)")
             self.speed_mode_var.set(saved_speed)
             self.engine.set_speed_mode(saved_speed)
@@ -3539,6 +4300,7 @@ class AutoSeriaV2App:
         self.engine.is_running = True
         self.status_var.set(f"Đang chạy: {name}")
         self.engine.set_speed_mode(self.speed_mode_var.get())
+        self.engine.filter_bots_cp_nt = self.filter_bots_cp_nt_var.get()
 
         def _w():
             try:
@@ -3558,9 +4320,11 @@ class AutoSeriaV2App:
     def run_test_switch(self, is_direct=False):
         slot = self.test_slot_var.get()
         total = self.total_chars_var.get()
-        mode_str = "Trực Tiếp" if is_direct else "Thay Thế Vị Trí"
+        mode_str = "Trực Tiếp" if is_direct else "Thay Thế Vị Trí + Mắt Thần Sảnh"
         self._run_in_worker(
-            lambda: self.engine.switch_to_slot(slot, total_chars=total, from_screen="lobby", is_direct_test=is_direct),
+            lambda: self.engine.switch_to_slot(
+                slot, total_chars=total, from_screen="lobby", is_direct_test=is_direct, use_lobby_detect=True
+            ),
             f"Test Đổi Slot {slot} ({mode_str})"
         )
 
@@ -3568,6 +4332,12 @@ class AutoSeriaV2App:
         self._run_in_worker(
             lambda: self.engine.return_to_slot_1(from_screen="lobby", drag_count=3),
             "Test Quay Về Slot 1 (Kéo lên đầu -> Vào Sảnh)"
+        )
+
+    def run_test_thuong_hoi(self):
+        self._run_in_worker(
+            self.engine.run_move_to_thuong_hoi,
+            "Test Di Chuyển Đến Thương Hội & Mở Sạp"
         )
 
     def run_test_relogin(self):
@@ -3634,13 +4404,22 @@ class AutoSeriaV2App:
         self._run_in_worker(self.engine.finish_coi_hu_khong_boss2_and_exit, "Test Thoát Ải Sau Boss 2 (Tap W 25s -> Spam thoát ải -> Chờ sảnh ổn định)")
 
     def run_test_chk(self):
-        self._run_in_worker(self.engine.run_coi_hu_khong_once, "Test Đi 1 Khe Nứt (Cõi Hư Không - Ghép Bot)")
+        self._run_in_worker(
+            lambda: self.engine.run_coi_hu_khong_once(use_victory_detect=True),
+            "Test Đi 1 Khe Nứt (Nhận Diện Chiến Thắng)"
+        )
 
     def run_test_cp(self):
-        self._run_in_worker(self.engine.run_chinh_phat_once, "Test Đi 1 Chinh Phạt (Bot 4 Người)")
+        self._run_in_worker(
+            lambda: self.engine.run_chinh_phat_once(use_reward_detect=True),
+            "Test Đi 1 Chinh Phạt (Nhận Diện Bảng Thưởng)"
+        )
 
     def run_test_nt(self):
-        self._run_in_worker(self.engine.run_nguc_toi_once, "Test Đi 1 Ngục Tối (Bot 4 Người)")
+        self._run_in_worker(
+            lambda: self.engine.run_nguc_toi_once(use_reward_detect=True),
+            "Test Đi 1 Ngục Tối (Nhận Diện Bảng Thưởng)"
+        )
 
     def run_test_daily(self):
         def _do_daily():
@@ -3790,6 +4569,8 @@ class AutoSeriaV2App:
         self.save_config()
         self.engine.lock_game_window()
         self.engine.is_running = True
+        self.engine.set_speed_mode(self.speed_mode_var.get())
+        self.engine.filter_bots_cp_nt = self.filter_bots_cp_nt_var.get()
         self.status_var.set("Đang chạy NV hiện tại...")
 
         def _current_worker():
@@ -3849,7 +4630,11 @@ class AutoSeriaV2App:
         self.save_config()
         self.engine.lock_game_window()
         self.engine.is_running = True
-        self.status_var.set("Đang chạy Full Auto (4 Giai đoạn)...")
+        self.engine.set_speed_mode(self.speed_mode_var.get())
+        self.engine.filter_bots_cp_nt = self.filter_bots_cp_nt_var.get()
+        run_mode = self.run_mode_var.get()
+        is_per_char_mode = "Hết Từng NV" in run_mode
+        self.status_var.set("Đang chạy Full Auto (Hết Từng NV)..." if is_per_char_mode else "Đang chạy Full Auto (4 Giai đoạn)...")
 
         def _full_worker():
             try:
@@ -3857,6 +4642,41 @@ class AutoSeriaV2App:
                 start_slot = max(1, self._safe_int(self.start_slot_var, 1))
                 total_chars = self._safe_int(self.total_chars_var, 7)
                 already_in_lobby = self.already_in_lobby_var.get()
+
+                if is_per_char_mode:
+                    self.append_log("\n==============================================")
+                    self.append_log(f"   FULL AUTO HẾT TỪNG NV (SLOT {start_slot} -> SLOT {total_chars})   ")
+                    self.append_log("   Thứ tự mỗi NV: Chinh Phạt -> Ngục Tối -> Cõi -> Daily")
+                    if already_in_lobby:
+                        self.append_log(f"   -> Đang ở sẵn NV Slot {start_slot} tại Sảnh (Không đổi ở con đầu)")
+                    self.append_log("==============================================")
+
+                    is_first_character = already_in_lobby
+                    for slot_num in range(start_slot, total_chars + 1):
+                        if not self.engine.is_running:
+                            break
+                        cfg = self.slot_vars.get(slot_num)
+                        if not cfg or not cfg["enabled"].get():
+                            self.append_log(f"-> Slot {slot_num}: Tắt (Bỏ qua).")
+                            continue
+
+                        self.status_var.set(f"[Hết Từng NV] Slot {slot_num}/{total_chars}")
+                        self.append_log(f"\n>>>>>>>> BẮT ĐẦU NHÂN VẬT SLOT {slot_num} <<<<<<<<")
+
+                        if is_first_character:
+                            self.append_log(f"-> Nhân vật Slot {slot_num} đang ở sẵn tại Sảnh. Bắt đầu chạy ngay!")
+                            is_first_character = False
+                        else:
+                            self.engine.switch_to_slot(slot_num, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
+
+                        self._execute_character_plan(f"Slot {slot_num}", cfg, slot_num=slot_num)
+                        self.append_log(f"[OK] XONG TOÀN BỘ CÁC TIẾN TRÌNH CỦA NHÂN VẬT SLOT {slot_num}!")
+
+                    self.append_log("\n==============================================")
+                    self.append_log("       HOÀN TẤT TẤT CẢ CÁC NHÂN VẬT!          ")
+                    self.append_log("==============================================")
+                    messagebox.showinfo("Hoàn tất", "Đã chạy xong tất cả các nhân vật được chọn!")
+                    return
 
                 phases = [
                     ("cp", "CHINH PHẠT"),
