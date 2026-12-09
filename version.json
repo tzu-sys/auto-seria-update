@@ -1,7 +1,7 @@
 {
-  "version": "1.2.0",
-  "updated_at": "2026-12-08",
-  "changelog": "Nâng cấp trọn bộ 7 Mắt Thần (Sảnh Chính, Chọn NV, Lối Chơi, Đầu Ải/Cutscene, Bảng Thưởng CP/Ngục, Chiến Thắng Cõi, Menu ESC + Thoát Ải 2 Lớp), thêm chọn Kiểu chạy (Theo Giai Đoạn / Hết Từng NV) & tùy chọn Lọc 4 Bot (CP/Ngục), thay click Sảnh bằng phím Space, tối giản thời gian chờ chết và làm gọn mục Hướng Dẫn / Cập Nhật",
+  "version": "1.2.1",
+  "updated_at": "2026-12-09",
+  "changelog": "Bỏ giới hạn chờ Boss 60s (chờ tới khi thấy bảng thưởng mới thoát), tự bấm Hồi Sinh Tại Chỗ khi bị Boss đánh bại, phân biệt 2 bảng Gợi Ý chống thoát non mất thưởng, giữ quy trình ổn định xong hết từng NV rồi mới đổi và giữ nguyên chụp màn hình chuẩn v1.2.0",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

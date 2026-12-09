@@ -1182,6 +1182,73 @@ class SeriaEngineV2:
         self.press_key('space', hold=0.10, delay=0.40)
         self.check_and_close_popups()
 
+    def classify_exit_popup(self):
+        """
+        Phân biệt 2 loại bảng [GỢI Ý] khi thoát ải:
+        - 'warn': Đang trong ải Boss chưa chết (3 dòng: '...sẽ mất thưởng đã rơi') -> TUYỆT ĐỐI bấm HỦY (475, 505)!
+        - 'safe': Đã xong ải (1 dòng: 'Xác nhận kết thúc thám hiểm chứ?') -> An toàn bấm XÁC NHẬN (880, 505)!
+        - 'none': Không thấy bảng GỢI Ý.
+        """
+        ok_warn, s_warn = self._match_white_mask_template("popup_exit_warn", (540, 365, 830, 445), threshold=0.62)
+        if ok_warn:
+            return "warn", s_warn
+        ok_safe, s_safe = self._match_white_mask_template("popup_exit_safe", (480, 320, 890, 410), threshold=0.62)
+        if ok_safe:
+            # Kiểm tra thêm vùng dòng 2–3 (y: 378..430): bảng an toàn luôn trống (< 30 pixel trắng)
+            lower = self.capture_screen((330, 378, 1040, 430))
+            if lower is not None and np.count_nonzero(self._to_white_mask(lower)) >= 60:
+                return "warn", 0.80
+            return "safe", s_safe
+        return "none", max(s_warn, s_safe)
+
+    def is_revive_popup_open(self, threshold=0.62):
+        """Nhận diện nút [HỒI SINH TẠI CHỖ] khi nhân vật bị Boss đánh bại -> trả về (True, cx, cy, score)."""
+        tpl = self.templates.get("btn_hoi_sinh_tai_cho")
+        if tpl is None:
+            return False, 912, 585, 0.0
+        bbox = (760, 520, 1060, 645)
+        screen = self.capture_screen(bbox)
+        if screen is None or screen.size == 0:
+            return False, 912, 585, 0.0
+        sub_m = self._to_white_mask(screen)
+        tpl_m = self._to_white_mask(tpl)
+        if np.count_nonzero(tpl_m) < 25 or np.count_nonzero(sub_m) < 25:
+            return False, 912, 585, 0.0
+        best = 0.0
+        best_cx, best_cy = 912, 585
+        sh, sw = sub_m.shape[:2]
+        th, tw = tpl_m.shape[:2]
+        for sc in (0.95, 1.00, 1.05):
+            nw = max(8, int(tw * sc))
+            nh = max(8, int(th * sc))
+            if nw >= sw or nh >= sh:
+                continue
+            rt = tpl_m if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_m, (nw, nh))
+            res = cv2.matchTemplate(sub_m, rt, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, max_loc = cv2.minMaxLoc(res)
+            if mx > best:
+                best = float(mx)
+                best_cx = bbox[0] + max_loc[0] + nw // 2
+                best_cy = bbox[1] + max_loc[1] + nh // 2
+        return (best >= threshold), best_cx, best_cy, best
+
+    def _safe_exit_via_door_icon(self):
+        """
+        Thoát dự phòng bằng Icon Cửa Thoát Ải (765, 72) kèm kiểm tra phân biệt 2 bảng GỢI Ý:
+        - Nếu hiện bảng cảnh báo mất thưởng ('warn') -> bấm HỦY (475, 505) và trả về False (chưa thoát).
+        - Nếu hiện bảng an toàn ('safe') hoặc không cảnh báo -> bấm XÁC NHẬN (880, 505) -> Mắt Thần Sảnh -> trả về True.
+        """
+        self.click_coord("btn_cua_thoat_ai", delay=1.2, move_wait=0.25)
+        popup_kind, p_score = self.classify_exit_popup()
+        if popup_kind == "warn":
+            self.log(f"-> [CHỐNG THOÁT NON] Phát hiện cảnh báo 'sẽ mất thưởng đã rơi' (score={p_score:.2f}) -> Bấm HỦY (475, 505) ở lại ải!")
+            self.click(475, 505, delay=0.8, move_wait=0.22, label="Hủy thoát non")
+            return False
+        self.log(f"-> [OK] Bảng xác nhận thoát an toàn ({popup_kind}, score={p_score:.2f}) -> Bấm XÁC NHẬN (880, 505)!")
+        self.click_coord("btn_xac_nhan_thoat_ai", delay=0.8, move_wait=0.25)
+        self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+        return True
+
     def is_esc_menu_open(self, threshold=0.62):
         """
         Nhận diện bảng Menu (khi bấm ESC trong ải hoặc ngoài Sảnh) qua 2 thẻ cố định:
@@ -1244,17 +1311,13 @@ class SeriaEngineV2:
                 self.click_coord("btn_vao_game", delay=0.5, move_wait=0.25, clicks=2)
                 self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
             else:
-                self.log("-> [Dự phòng] Chưa ra màn Chọn NV -> Bấm Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 505)...")
+                self.log("-> [Dự phòng] Chưa ra màn Chọn NV -> Kiểm tra & thoát qua Cửa Thoát Ải (765, 72)...")
                 self.press_esc(delay=0.8)
-                self.click_coord("btn_cua_thoat_ai", delay=1.2, move_wait=0.25)
-                self.click_coord("btn_xac_nhan_thoat_ai", delay=0.8, move_wait=0.25)
-                self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+                self._safe_exit_via_door_icon()
         else:
-            # Dự phòng an toàn: ESC không mở được Menu -> KHÔNG bấm Cài Đặt (tránh Đánh Thường), bấm thẳng Cửa Thoát Ải!
-            self.log("-> [Dự phòng An Toàn] Không thấy [TRANG BỊ / KỸ NĂNG] sau 2 lần ESC -> Bấm Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 505)!")
-            self.click_coord("btn_cua_thoat_ai", delay=1.2, move_wait=0.25)
-            self.click_coord("btn_xac_nhan_thoat_ai", delay=0.8, move_wait=0.25)
-            self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+            # Dự phòng an toàn: ESC không mở được Menu -> KHÔNG bấm Cài Đặt (tránh Đánh Thường), dùng Cửa Thoát Ải có phân biệt cảnh báo!
+            self.log("-> [Dự phòng An Toàn] Không thấy [TRANG BỊ / KỸ NĂNG] sau 2 lần ESC -> Kiểm tra & thoát qua Cửa Thoát Ải (765, 72)!")
+            self._safe_exit_via_door_icon()
 
         self.force_foreground()
         self.press_key('space', hold=0.10, delay=0.40)
@@ -1981,9 +2044,9 @@ class SeriaEngineV2:
             walk_final_seconds=1.5
         )
 
-        # Sau bước 15: Chờ Boss 2 (nhận diện bảng CHIẾN THẮNG hoặc đợi 40s) -> Thoát ải về Màn Hình Chính
+        # Sau bước 15: Chờ Boss 2 (Mắt Thần CHIẾN THẮNG không giới hạn 60s ngắn -> tối đa 300s, tự hồi sinh nếu chết)
         return self.finish_coi_hu_khong_boss2_and_exit(
-            wait_boss2_seconds=60.0 if use_victory_detect else 40.0,
+            wait_boss2_seconds=300.0 if use_victory_detect else 40.0,
             use_victory_detect=use_victory_detect,
         )
 
@@ -2161,12 +2224,24 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 elapsed = time.time() - t0
 
-                # Quét ảnh chữ [CHIẾN THẮNG] mỗi 0.5s khi bật Mắt Thần
+                # Quét ảnh chữ [CHIẾN THẮNG] + tự Hồi Sinh + kiểm tra đã về Sảnh mỗi 0.5s khi bật Mắt Thần
                 if use_victory_detect and (elapsed - last_scan_time) >= 0.5:
                     last_scan_time = elapsed
                     found_vic, vic_score = self.is_coi_victory_open(threshold=0.72)
                     if found_vic:
                         self.log(f"-> [OK] Đã phát hiện bảng [CHIẾN THẮNG] Cõi Hư Không sau {elapsed:.1f}s (score={vic_score:.2f})! Dừng W/A/D ngay!")
+                        victory_seen = True
+                        break
+                    # Nếu nhân vật bị Boss 2 đánh bại -> bấm HỒI SINH TẠI CHỖ và tiếp tục chạy/đợi!
+                    rev_open, rx, ry, r_score = self.is_revive_popup_open(threshold=0.62)
+                    if rev_open:
+                        self.release_movement_keys()
+                        self.log(f"-> [HỒI SINH] Phát hiện bị Boss đánh bại (score={r_score:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
+                        self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                        continue
+                    # Nếu phó bản đã tự đóng về Sảnh Chính -> dừng luôn
+                    if elapsed > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+                        self.log("-> [OK] Phát hiện phó bản Cõi đã tự đóng về Sảnh Chính!")
                         victory_seen = True
                         break
 
@@ -2281,15 +2356,19 @@ class SeriaEngineV2:
                 return True, best, tpl_name
         return False, 0.0, ""
 
-    def wait_for_dungeon_reward_and_close(self, stage_label="Ải", press_p=True, timeout=60.0):
+    def wait_for_dungeon_reward_and_close(self, stage_label="Ải", press_p=True, timeout=300.0):
         """
-        Chờ bảng nhận thưởng xuất hiện (tương đương Boss đã clear hoàn toàn),
-        tap chuột 1 lần vào dòng 'sau tự động đóng giao diện' (1095, 735), đợi 2.0s rồi thoát về Sảnh.
+        Chờ đến khi bảng nhận thưởng xuất hiện (bỏ giới hạn 60s ngắn -> tối đa 300s):
+        - Nếu bị Boss đánh bại -> tự bấm [HỒI SINH TẠI CHỖ] và tiếp tục chờ.
+        - Nếu vô tình hiện bảng cảnh báo mất thưởng ('warn') -> tự bấm [HỦY] (475, 505) ở lại đánh tiếp.
+        - Nếu bảng thưởng đã tự đóng về Sảnh Chính -> tự nhận biết và kết thúc luôn.
+        - Vừa thấy bảng thưởng -> tap 1 lần tại (1095, 735), đợi 1.0s rồi thoát về Sảnh.
         """
-        self.log(f"-> [{stage_label}] Chờ bảng nhận thưởng xuất hiện (quét ảnh thông minh, tối đa {timeout:.0f}s)...")
+        self.log(f"-> [{stage_label}] Chờ tới khi hiện bảng nhận thưởng (tự Hồi Sinh nếu chết, tối đa {timeout:.0f}s)...")
         t_start = time.time()
         last_p = 0.0
         reward_seen = False
+        already_in_lobby = False
 
         while time.time() - t_start < timeout:
             self.check_hotkeys()
@@ -2299,10 +2378,34 @@ class SeriaEngineV2:
                 self.log(f"-> [OK] Đã phát hiện bảng nhận thưởng {stage_label} sau {elapsed:.1f}s ({matched}, score={score:.2f})!")
                 reward_seen = True
                 break
+
+            # Tự động Hồi Sinh nếu nhân vật bị Boss đánh bại
+            rev_open, rx, ry, r_score = self.is_revive_popup_open(threshold=0.62)
+            if rev_open:
+                self.log(f"-> [HỒI SINH] Nhân vật bị Boss đánh bại (score={r_score:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry}) & tiếp tục chờ!")
+                self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                continue
+
+            # Nếu vô tình hiện bảng cảnh báo thoát giữa chừng ('sẽ mất thưởng đã rơi') -> bấm HỦY ngay!
+            popup_kind, p_score = self.classify_exit_popup()
+            if popup_kind == "warn":
+                self.log(f"-> [CHỐNG THOÁT NON] Đang đánh Boss mà hiện cảnh báo mất thưởng (score={p_score:.2f}) -> Bấm HỦY (475, 505)!")
+                self.click(475, 505, delay=0.8, move_wait=0.20, label="Hủy thoát non")
+                continue
+
+            # Nếu game đã tự đóng bảng thưởng về Sảnh Chính -> kết thúc luôn
+            if (time.time() - t_start) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+                self.log(f"-> [OK] Phát hiện {stage_label} đã tự đóng bảng thưởng về Sảnh Chính!")
+                already_in_lobby = True
+                break
+
             if press_p and (time.time() - last_p) >= 1.0:
                 self.press_key('p', hold=0.05, delay=0.08)
                 last_p = time.time()
             self._sleep_hotkeys(0.40)
+
+        if already_in_lobby:
+            return
 
         if reward_seen:
             self._sleep_hotkeys(0.8)
@@ -2354,7 +2457,7 @@ class SeriaEngineV2:
         self.move_forward_continuous(seconds=6.0, press_p_interval=0.75)
 
         if use_reward_detect:
-            self.wait_for_dungeon_reward_and_close(stage_label="Chinh Phạt", press_p=True, timeout=60.0)
+            self.wait_for_dungeon_reward_and_close(stage_label="Chinh Phạt", press_p=True, timeout=300.0)
         else:
             # Kéo dài thời gian chờ đồng đội / Bot hạ Boss dứt điểm (chờ 30s)
             self.log("-> Đang trong ải: Dừng chạy, chờ đồng đội / Bot hạ gục Boss (30s)...")
@@ -2399,7 +2502,7 @@ class SeriaEngineV2:
         self.move_forward(seconds=2.5)
 
         if use_reward_detect:
-            self.wait_for_dungeon_reward_and_close(stage_label="Ngục Tối", press_p=False, timeout=60.0)
+            self.wait_for_dungeon_reward_and_close(stage_label="Ngục Tối", press_p=False, timeout=300.0)
         else:
             self.log("-> Đang trong ải: Kéo dài thời gian chờ đồng đội / Bot hạ gục Boss (32s)...")
             for _ in range(32):
@@ -3550,7 +3653,7 @@ class AutoSeriaV2App:
         tk.Label(top_r1, text="[F5: Pause | F12: Dừng]", fg="#ef4444", font=("Segoe UI", 8, "bold")).pack(side="right", padx=2)
 
         top_r2 = ttk.Frame(top_bar)
-        top_r2.pack(fill="x", padx=6, pady=(2, 2))
+        top_r2.pack(fill="x", padx=6, pady=(2, 4))
         ttk.Checkbutton(
             top_r2,
             text="Đang ở sẵn Sảnh con này",
@@ -3562,19 +3665,7 @@ class AutoSeriaV2App:
             variable=self.filter_bots_cp_nt_var,
             command=lambda: setattr(self.engine, "filter_bots_cp_nt", self.filter_bots_cp_nt_var.get()),
         ).pack(side="left", padx=(10, 2))
-
-        top_r3 = ttk.Frame(top_bar)
-        top_r3.pack(fill="x", padx=6, pady=(1, 4))
-        ttk.Label(top_r3, text="Kiểu chạy Full Auto:", font=("Segoe UI", 8, "bold")).pack(side="left", padx=(2, 4))
-        cbo_run_mode = ttk.Combobox(
-            top_r3,
-            values=["🔁 Theo Giai Đoạn (Mới)", "👤 Hết Từng NV (Cũ)"],
-            textvariable=self.run_mode_var,
-            width=24,
-            state="readonly"
-        )
-        cbo_run_mode.pack(side="left", padx=2)
-        tk.Label(top_r3, text="(Cõi luôn lọc 4 Bot)", fg="#64748b", font=("Segoe UI", 8, "italic")).pack(side="left", padx=6)
+        tk.Label(top_r2, text="(Cõi luôn lọc 4 Bot)", fg="#64748b", font=("Segoe UI", 8, "italic")).pack(side="left", padx=6)
 
         # BẢNG 12 SLOT DẠNG LƯỚI CĂN THẲNG CỘT
         slots_frame = ttk.LabelFrame(tab_main, text=" Cấu hình từng nhân vật ")
@@ -3874,11 +3965,8 @@ class AutoSeriaV2App:
             "• Tổng NV: Nhập đúng số nhân vật của acc (VD: 7 hoặc 12).\n"
             "• Từ NV: Slot muốn bắt đầu (bình thường để 1).\n"
             "• Đang ở sẵn Sảnh: Tick nếu con bắt đầu đã đứng sẵn ở Sảnh.\n"
-            "• Kiểu chạy:\n"
-            "  - Theo Giai Đoạn: Xong CP cả acc → Ngục → Cõi → Daily.\n"
-            "  - Hết Từng NV: Xong hết 4 thứ cho từng con rồi mới đổi.\n"
             "• Lọc 4 Bot (CP/Ngục): Tắt = vào trận ngay cho nhanh; Bật = chỉ đi với 4 Bot. (Cõi luôn lọc 4 Bot).\n"
-            "• Bảng 12 Slot: Tick [Bật] và các mục muốn đi (CP, Ngục, Cõi, Daily).\n"
+            "• Bảng 12 Slot: Tick [Bật] và các mục muốn đi (CP, Ngục, Cõi, Daily). Tool làm xong hết từng NV rồi tự đổi sang NV tiếp theo.\n"
             "• Tab Daily & Hộp/Chìa: Tick những mục cần làm (nếu tick Mua Giấy Phép, tool tự mua trước khi đi CP/Ngục).\n\n"
             "3. CHẠY & PHÍM TẮT\n"
             "• [🚀 BẮT ĐẦU]: Chạy toàn bộ nhân vật đã bật.\n"
@@ -3886,7 +3974,7 @@ class AutoSeriaV2App:
             "• [F5]: Tạm dừng / Tiếp tục  |  [F12]: Dừng ngay lập tức.\n"
             "• Không chạm chuột/phím khi tool đang chạy.\n\n"
             "4. CHẠY TIẾP KHI LỖI GIỮA CHỪNG\n"
-            "• Bấm F12 dừng → tắt giai đoạn đã xong → chỉnh [Từ NV] đúng con đang dở → bấm [🚀 BẮT ĐẦU].\n"
+            "• Bấm F12 dừng → chỉnh [Từ NV] đúng con đang dở → bấm [🚀 BẮT ĐẦU].\n"
         )
         guide_text.insert("1.0", content)
         guide_text.configure(state="disabled")
@@ -3943,11 +4031,14 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.0 (Mới nhất)\n"
+            "★ Bản v1.2.1 (Mới nhất)\n"
+            "• Bỏ giới hạn chờ Boss 60s → chờ tới khi thấy bảng thưởng mới thoát; tự bấm Hồi Sinh Tại Chỗ nếu bị Boss đánh bại.\n"
+            "• Chống thoát non mất thưởng (tự bấm HỦY nếu vô tình hiện cảnh báo thoát giữa trận).\n"
+            "• Giữ quy trình chạy ổn định: xong hết từng NV rồi mới đổi sang NV kế tiếp.\n\n"
+            "★ Bản v1.2.0\n"
             "• Nâng cấp tự nhận diện màn hình (Sảnh, Chọn NV, Lối Chơi, Đầu Ải, Bảng Thưởng, Chiến Thắng) → chạy nhanh hơn và hạn chế tối đa lệch thao tác.\n"
-            "• Boss chết xong hiện bảng thưởng là tự đóng và thoát ải ngay, không phải chờ lâu.\n"
             "• Thoát ải 2 lớp an toàn: nếu ESC lỗi sẽ tự thoát bằng nút Cửa Thoát Ải.\n"
-            "• Thêm chọn Kiểu chạy (Theo Giai Đoạn / Hết Từng NV) và tùy chọn Lọc 4 Bot cho CP/Ngục.\n\n"
+            "• Thêm tùy chọn Lọc 4 Bot cho CP/Ngục (riêng Cõi luôn lọc 4 Bot).\n\n"
             "★ Bản v1.1.0\n"
             "• Hỗ trợ chạy 4 giai đoạn nối tiếp (CP → Ngục → Cõi → Daily) tự quay về Slot 1.\n"
             "• Tự Mua Giấy Phép trước khi đi CP/Ngục (mỗi con chỉ mua 1 lần).\n"
@@ -4620,7 +4711,7 @@ class AutoSeriaV2App:
         self.worker_thread.start()
 
     # --------------------------------------------------------------------------
-    # CHUỖI FULL AUTO 4 GIAI ĐOẠN: CHINH PHẠT -> NGỤC TỐI -> CÕI -> DAILY (QUAY VỀ SLOT 1 MỖI VÒNG)
+    # CHUỖI FULL AUTO HOÀN CHỈNH CHO TỪNG NHÂN VẬT (XONG HẾT TỪNG CON RỒI ĐỔI)
     # --------------------------------------------------------------------------
     def start_full_auto(self):
         if self.engine.is_running:
@@ -4632,9 +4723,7 @@ class AutoSeriaV2App:
         self.engine.is_running = True
         self.engine.set_speed_mode(self.speed_mode_var.get())
         self.engine.filter_bots_cp_nt = self.filter_bots_cp_nt_var.get()
-        run_mode = self.run_mode_var.get()
-        is_per_char_mode = "Hết Từng NV" in run_mode
-        self.status_var.set("Đang chạy Full Auto (Hết Từng NV)..." if is_per_char_mode else "Đang chạy Full Auto (4 Giai đoạn)...")
+        self.status_var.set("Đang chạy Full Auto...")
 
         def _full_worker():
             try:
@@ -4643,137 +4732,38 @@ class AutoSeriaV2App:
                 total_chars = self._safe_int(self.total_chars_var, 7)
                 already_in_lobby = self.already_in_lobby_var.get()
 
-                if is_per_char_mode:
-                    self.append_log("\n==============================================")
-                    self.append_log(f"   FULL AUTO HẾT TỪNG NV (SLOT {start_slot} -> SLOT {total_chars})   ")
-                    self.append_log("   Thứ tự mỗi NV: Chinh Phạt -> Ngục Tối -> Cõi -> Daily")
-                    if already_in_lobby:
-                        self.append_log(f"   -> Đang ở sẵn NV Slot {start_slot} tại Sảnh (Không đổi ở con đầu)")
-                    self.append_log("==============================================")
-
-                    is_first_character = already_in_lobby
-                    for slot_num in range(start_slot, total_chars + 1):
-                        if not self.engine.is_running:
-                            break
-                        cfg = self.slot_vars.get(slot_num)
-                        if not cfg or not cfg["enabled"].get():
-                            self.append_log(f"-> Slot {slot_num}: Tắt (Bỏ qua).")
-                            continue
-
-                        self.status_var.set(f"[Hết Từng NV] Slot {slot_num}/{total_chars}")
-                        self.append_log(f"\n>>>>>>>> BẮT ĐẦU NHÂN VẬT SLOT {slot_num} <<<<<<<<")
-
-                        if is_first_character:
-                            self.append_log(f"-> Nhân vật Slot {slot_num} đang ở sẵn tại Sảnh. Bắt đầu chạy ngay!")
-                            is_first_character = False
-                        else:
-                            self.engine.switch_to_slot(slot_num, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
-
-                        self._execute_character_plan(f"Slot {slot_num}", cfg, slot_num=slot_num)
-                        self.append_log(f"[OK] XONG TOÀN BỘ CÁC TIẾN TRÌNH CỦA NHÂN VẬT SLOT {slot_num}!")
-
-                    self.append_log("\n==============================================")
-                    self.append_log("       HOÀN TẤT TẤT CẢ CÁC NHÂN VẬT!          ")
-                    self.append_log("==============================================")
-                    messagebox.showinfo("Hoàn tất", "Đã chạy xong tất cả các nhân vật được chọn!")
-                    return
-
-                phases = [
-                    ("cp", "CHINH PHẠT"),
-                    ("nt", "NGỤC TỐI"),
-                    ("chk", "CÕI HƯ KHÔNG"),
-                    ("daily", "DAILY TỔNG HỢP"),
-                ]
-
                 self.append_log("\n==============================================")
-                self.append_log(f"   FULL AUTO 4 GIAI ĐOẠN (SLOT {start_slot} -> SLOT {total_chars})   ")
-                self.append_log("   Thứ tự: Chinh Phạt -> Ngục Tối -> Cõi -> Daily")
+                self.append_log(f"   BẮT ĐẦU CHẠY FULL AUTO (SLOT {start_slot} -> SLOT {total_chars})   ")
+                self.append_log("   Thứ tự mỗi NV: Chinh Phạt -> Ngục Tối -> Cõi -> Daily")
                 if already_in_lobby:
                     self.append_log(f"   -> Đang ở sẵn NV Slot {start_slot} tại Sảnh (Không đổi ở con đầu)")
                 self.append_log("==============================================")
 
-                has_started_any_phase = False
-                current_slot = start_slot if already_in_lobby else None
-                bought_permit_slots = set()
-
-                for phase_idx, (phase_key, phase_title) in enumerate(phases, start=1):
+                is_first_character = already_in_lobby
+                for slot_num in range(start_slot, total_chars + 1):
                     if not self.engine.is_running:
                         break
-
-                    # Giai đoạn đầu tiên thực sự chạy áp dụng `Từ NV` (start_slot) để hỗ trợ chạy tiếp khi lỗi giữa chừng;
-                    # Từ giai đoạn thứ 2 trở đi (sau khi quay về Slot 1), chạy đầy đủ từ Slot 1 -> total_chars.
-                    phase_min_slot = start_slot if not has_started_any_phase else 1
-
-                    active_slots = [
-                        s for s in range(phase_min_slot, total_chars + 1)
-                        if self._slot_has_phase_task(self.slot_vars.get(s), phase_key)
-                    ]
-                    if not active_slots:
-                        self.append_log(f"\n-> [Giai đoạn {phase_idx}/4 - {phase_title}]: Không có nhân vật nào bật (Bỏ qua).")
+                    cfg = self.slot_vars.get(slot_num)
+                    if not cfg or not cfg["enabled"].get():
+                        self.append_log(f"-> Slot {slot_num}: Tắt (Bỏ qua).")
                         continue
 
-                    last_active_slot = active_slots[-1]
-                    self.append_log("\n==============================================")
-                    self.append_log(
-                        f"   GIAI ĐOẠN {phase_idx}/4: {phase_title} "
-                        f"({len(active_slots)} NV: Slot {active_slots[0]} -> Slot {last_active_slot})"
-                    )
-                    self.append_log("==============================================")
+                    self.status_var.set(f"Đang làm NV Slot {slot_num}/{total_chars}")
+                    self.append_log(f"\n>>>>>>>> BẮT ĐẦU NHÂN VẬT SLOT {slot_num} <<<<<<<<")
 
-                    # Chuẩn bị vị trí nhân vật đầu tiên cho giai đoạn này
-                    if not has_started_any_phase:
-                        has_started_any_phase = True
-                        loop_start = start_slot
-                        if already_in_lobby:
-                            self.append_log(f"-> Nhân vật Slot {start_slot} đang ở sẵn tại Sảnh. Bắt đầu {phase_title} ngay!")
-                            current_slot = start_slot
-                        else:
-                            if start_slot == 1:
-                                self.engine.return_to_slot_1(from_screen="lobby", drag_count=3)
-                            else:
-                                self.engine.switch_to_slot(start_slot, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
-                            current_slot = start_slot
+                    if is_first_character:
+                        self.append_log(f"-> Nhân vật Slot {slot_num} đang ở sẵn tại Sảnh. Bắt đầu chạy ngay!")
+                        is_first_character = False
                     else:
-                        # Các giai đoạn tiếp theo: quay về Slot 1 (kéo danh sách lên đầu -> vào Sảnh Slot 1)
-                        loop_start = 1
-                        if current_slot != 1:
-                            self.status_var.set(f"[{phase_title}] Quay về Slot 1...")
-                            self.append_log(f"-> Đang ở Slot {current_slot} -> Quay về Slot 1 để bắt đầu giai đoạn {phase_title}...")
-                            self.engine.return_to_slot_1(from_screen="lobby", drag_count=3)
-                            current_slot = 1
-                        else:
-                            self.append_log(f"-> Đang đứng sẵn ở Slot 1 -> Bắt đầu giai đoạn {phase_title} ngay!")
+                        self.engine.switch_to_slot(slot_num, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
 
-                    # Chạy tuần tự qua từng slot cho đến slot cuối cùng có tác vụ trong giai đoạn này
-                    for slot_num in range(loop_start, last_active_slot + 1):
-                        if not self.engine.is_running:
-                            break
-
-                        cfg = self.slot_vars.get(slot_num)
-                        need_run = (slot_num >= phase_min_slot) and self._slot_has_phase_task(cfg, phase_key)
-
-                        if current_slot != slot_num:
-                            self.status_var.set(f"[{phase_title}] Đổi sang Slot {slot_num}/{total_chars}")
-                            self.engine.switch_to_slot(slot_num, total_chars=total_chars, from_screen="lobby", is_direct_test=False)
-                            current_slot = slot_num
-
-                        if not need_run:
-                            self.append_log(f"-> Slot {slot_num}: Không bật {phase_title} (Đi qua giữ đúng thứ tự slot).")
-                            continue
-
-                        self.status_var.set(f"[{phase_title}] Slot {slot_num}/{total_chars}")
-                        self.append_log(f"\n>>>>>>>> [{phase_title}] NHÂN VẬT SLOT {slot_num} <<<<<<<<")
-                        self._execute_character_phase(
-                            f"Slot {slot_num}", cfg, phase_key, slot_num=slot_num, bought_permit_slots=bought_permit_slots
-                        )
-                        self.append_log(f"[OK] XONG {phase_title} CHO NHÂN VẬT SLOT {slot_num}!")
-
-                    self.append_log(f"\n[OK] HOÀN THÀNH GIAI ĐOẠN {phase_idx}/4: {phase_title}!")
+                    self._execute_character_plan(f"Slot {slot_num}", cfg, slot_num=slot_num)
+                    self.append_log(f"[OK] XONG TOÀN BỘ CÁC TIẾN TRÌNH CỦA NHÂN VẬT SLOT {slot_num}!")
 
                 self.append_log("\n==============================================")
-                self.append_log("   HOÀN TẤT TOÀN BỘ 4 GIAI ĐOẠN CHO TẤT CẢ NV! ")
+                self.append_log("       HOÀN TẤT TẤT CẢ CÁC NHÂN VẬT!          ")
                 self.append_log("==============================================")
-                messagebox.showinfo("Hoàn tất", "Đã chạy xong toàn bộ các giai đoạn cho tất cả nhân vật được chọn!")
+                messagebox.showinfo("Hoàn tất", "Đã chạy xong tất cả các nhân vật được chọn!")
 
             except KeyboardInterrupt:
                 self.append_log("\n[!] Đã dừng chương trình theo yêu cầu của bạn.")
