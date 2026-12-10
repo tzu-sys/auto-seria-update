@@ -1,7 +1,7 @@
 {
-  "version": "1.2.1",
-  "updated_at": "2026-12-09",
-  "changelog": "Bỏ giới hạn chờ Boss 60s (chờ tới khi thấy bảng thưởng mới thoát), tự bấm Hồi Sinh Tại Chỗ khi bị Boss đánh bại, phân biệt 2 bảng Gợi Ý chống thoát non mất thưởng, giữ quy trình ổn định xong hết từng NV rồi mới đổi và giữ nguyên chụp màn hình chuẩn v1.2.0",
+  "version": "1.2.2",
+  "updated_at": "2026-12-10",
+  "changelog": "Sửa lỗi bấm 2 lần ESC làm đóng ngược Menu (chỉ bấm ESC 1 lần + nới rộng vùng quét TRANG BỊ / KỸ NĂNG), chuẩn hóa tọa độ XÁC NHẬN (880, 525) / HỦY (475, 525) và sửa lỗi phân biệt nhầm bảng thoát an toàn thành cảnh báo mất thưởng",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

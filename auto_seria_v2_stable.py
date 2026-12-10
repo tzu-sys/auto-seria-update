@@ -108,7 +108,7 @@ COORDS = {
     # --- Trong Ải & Thoát Về Sảnh ---
     "tap_dong_qua": (683, 720),            # Vùng tap an toàn gần đáy để tắt bảng quà/Rank S
     "btn_cua_thoat_ai": (765, 72),         # Icon Cửa Thoát Ải [-> chính giữa mép trên (dự phòng khi ESC lỗi)
-    "btn_xac_nhan_thoat_ai": (880, 505),   # Nút xanh [XÁC NHẬN] trên popup GỢI Ý thoát ải
+    "btn_xac_nhan_thoat_ai": (880, 525),   # Nút xanh [XÁC NHẬN] trên popup GỢI Ý thoát ải (chuẩn y=525)
 
     # --- Cửa Hàng & Mua 2 Hộp Tinh Thể Kỳ Dị + Giấy Phép Hạm Đội ---
     "btn_cua_hang": (1155, 86),            # Cửa Hàng ở Sảnh
@@ -1189,15 +1189,14 @@ class SeriaEngineV2:
         - 'safe': Đã xong ải (1 dòng: 'Xác nhận kết thúc thám hiểm chứ?') -> An toàn bấm XÁC NHẬN (880, 505)!
         - 'none': Không thấy bảng GỢI Ý.
         """
-        ok_warn, s_warn = self._match_white_mask_template("popup_exit_warn", (540, 365, 830, 445), threshold=0.62)
-        if ok_warn:
+        # Quét khung rộng (420, 300 -> 960, 470) để bù hoàn toàn chênh lệch thanh tiêu đề Windows;
+        # Bỏ đếm pixel vùng dòng 2-3 để tuyệt đối không nhận nhầm bảng an toàn thành cảnh báo!
+        wide_bbox = (420, 300, 960, 470)
+        ok_warn, s_warn = self._match_white_mask_template("popup_exit_warn", wide_bbox, threshold=0.70)
+        ok_safe, s_safe = self._match_white_mask_template("popup_exit_safe", wide_bbox, threshold=0.62)
+        if ok_warn and s_warn > s_safe + 0.08:
             return "warn", s_warn
-        ok_safe, s_safe = self._match_white_mask_template("popup_exit_safe", (480, 320, 890, 410), threshold=0.62)
         if ok_safe:
-            # Kiểm tra thêm vùng dòng 2–3 (y: 378..430): bảng an toàn luôn trống (< 30 pixel trắng)
-            lower = self.capture_screen((330, 378, 1040, 430))
-            if lower is not None and np.count_nonzero(self._to_white_mask(lower)) >= 60:
-                return "warn", 0.80
             return "safe", s_safe
         return "none", max(s_warn, s_safe)
 
@@ -1235,29 +1234,29 @@ class SeriaEngineV2:
     def _safe_exit_via_door_icon(self):
         """
         Thoát dự phòng bằng Icon Cửa Thoát Ải (765, 72) kèm kiểm tra phân biệt 2 bảng GỢI Ý:
-        - Nếu hiện bảng cảnh báo mất thưởng ('warn') -> bấm HỦY (475, 505) và trả về False (chưa thoát).
-        - Nếu hiện bảng an toàn ('safe') hoặc không cảnh báo -> bấm XÁC NHẬN (880, 505) -> Mắt Thần Sảnh -> trả về True.
+        - Nếu hiện bảng cảnh báo mất thưởng ('warn') -> bấm HỦY (475, 525) và trả về False (chưa thoát).
+        - Nếu hiện bảng an toàn ('safe') hoặc không cảnh báo -> bấm XÁC NHẬN (880, 525) -> Mắt Thần Sảnh -> trả về True.
         """
         self.click_coord("btn_cua_thoat_ai", delay=1.2, move_wait=0.25)
         popup_kind, p_score = self.classify_exit_popup()
         if popup_kind == "warn":
-            self.log(f"-> [CHỐNG THOÁT NON] Phát hiện cảnh báo 'sẽ mất thưởng đã rơi' (score={p_score:.2f}) -> Bấm HỦY (475, 505) ở lại ải!")
-            self.click(475, 505, delay=0.8, move_wait=0.22, label="Hủy thoát non")
+            self.log(f"-> [CHỐNG THOÁT NON] Phát hiện cảnh báo 'sẽ mất thưởng đã rơi' (score={p_score:.2f}) -> Bấm HỦY (475, 525) ở lại ải!")
+            self.click(475, 525, delay=0.8, move_wait=0.22, label="Hủy thoát non")
             return False
-        self.log(f"-> [OK] Bảng xác nhận thoát an toàn ({popup_kind}, score={p_score:.2f}) -> Bấm XÁC NHẬN (880, 505)!")
+        self.log(f"-> [OK] Bảng xác nhận thoát an toàn ({popup_kind}, score={p_score:.2f}) -> Bấm XÁC NHẬN (880, 525)!")
         self.click_coord("btn_xac_nhan_thoat_ai", delay=0.8, move_wait=0.25)
         self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
         return True
 
-    def is_esc_menu_open(self, threshold=0.62):
+    def is_esc_menu_open(self, threshold=0.56):
         """
         Nhận diện bảng Menu (khi bấm ESC trong ải hoặc ngoài Sảnh) qua 2 thẻ cố định:
-        [TRANG BỊ] & [KỸ NĂNG] ở cột bên phải.
+        [TRANG BỊ] & [KỸ NĂNG] ở cột bên phải (nới rộng khung quét ±30px chống lệch thanh tiêu đề).
         """
-        ok1, s1 = self._match_white_mask_template("esc_menu_trang_bi", (1000, 95, 1230, 190), threshold=threshold)
+        ok1, s1 = self._match_white_mask_template("esc_menu_trang_bi", (980, 75, 1260, 220), threshold=threshold)
         if ok1:
             return True, s1, "TRANG BỊ"
-        ok2, s2 = self._match_white_mask_template("esc_menu_ky_nang", (1000, 190, 1230, 290), threshold=threshold)
+        ok2, s2 = self._match_white_mask_template("esc_menu_ky_nang", (980, 175, 1260, 320), threshold=threshold)
         if ok2:
             return True, s2, "KỸ NĂNG"
         return False, max(s1, s2), ""
@@ -1291,18 +1290,19 @@ class SeriaEngineV2:
             self.check_and_close_popups()
             return
 
-        # Ưu tiên 1: Bấm ESC (tối đa 2 lần) & xác nhận thấy thẻ TRANG BỊ / KỸ NĂNG
+        # Ưu tiên 1: Chỉ bấm ESC ĐÚNG 1 LẦN (tránh bấm lần 2 đóng ngược lại Menu vừa mở!)
+        self.check_hotkeys()
+        self.press_esc(delay=1.6)
+        ok_menu, m_score, m_name = self.is_esc_menu_open()
+        if not ok_menu:
+            # Chờ thêm 0.8s quét lại 1 nhịp (KHÔNG bấm ESC lần 2!)
+            self._sleep_hotkeys(0.8)
+            ok_menu, m_score, m_name = self.is_esc_menu_open()
+
         menu_opened = False
-        for esc_try in range(1, 3):
-            self.check_hotkeys()
-            self.press_esc(delay=1.6)
-            ok_menu, m_score, m_name = self.is_esc_menu_open(threshold=0.62)
-            if ok_menu:
-                self.log(f"-> [OK] Mắt Thần xác nhận Menu ESC đã mở ({m_name}, score={m_score:.2f}) -> Thoát bằng Đổi NV!")
-                menu_opened = True
-                break
-            if esc_try == 1:
-                self.log("-> Chưa thấy bảng [TRANG BỊ / KỸ NĂNG] sau ESC lần 1 -> Thử bấm ESC lần 2...")
+        if ok_menu:
+            self.log(f"-> [OK] Mắt Thần xác nhận Menu ESC đã mở ({m_name}, score={m_score:.2f}) -> Thoát bằng Đổi NV!")
+            menu_opened = True
 
         if menu_opened:
             self.click_coord("btn_cai_dat_gear", delay=1.5, move_wait=0.25)
@@ -2389,8 +2389,8 @@ class SeriaEngineV2:
             # Nếu vô tình hiện bảng cảnh báo thoát giữa chừng ('sẽ mất thưởng đã rơi') -> bấm HỦY ngay!
             popup_kind, p_score = self.classify_exit_popup()
             if popup_kind == "warn":
-                self.log(f"-> [CHỐNG THOÁT NON] Đang đánh Boss mà hiện cảnh báo mất thưởng (score={p_score:.2f}) -> Bấm HỦY (475, 505)!")
-                self.click(475, 505, delay=0.8, move_wait=0.20, label="Hủy thoát non")
+                self.log(f"-> [CHỐNG THOÁT NON] Đang đánh Boss mà hiện cảnh báo mất thưởng (score={p_score:.2f}) -> Bấm HỦY (475, 525)!")
+                self.click(475, 525, delay=0.8, move_wait=0.20, label="Hủy thoát non")
                 continue
 
             # Nếu game đã tự đóng bảng thưởng về Sảnh Chính -> kết thúc luôn
@@ -4031,7 +4031,10 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.1 (Mới nhất)\n"
+            "★ Bản v1.2.2 (Mới nhất)\n"
+            "• Sửa lỗi bấm 2 lần ESC làm đóng ngược Menu & nới rộng vùng quét TRANG BỊ / KỸ NĂNG.\n"
+            "• Chuẩn hóa tọa độ XÁC NHẬN (880, 525) / HỦY (475, 525) và sửa lỗi nhận nhầm bảng thoát an toàn thành cảnh báo.\n\n"
+            "★ Bản v1.2.1\n"
             "• Bỏ giới hạn chờ Boss 60s → chờ tới khi thấy bảng thưởng mới thoát; tự bấm Hồi Sinh Tại Chỗ nếu bị Boss đánh bại.\n"
             "• Chống thoát non mất thưởng (tự bấm HỦY nếu vô tình hiện cảnh báo thoát giữa trận).\n"
             "• Giữ quy trình chạy ổn định: xong hết từng NV rồi mới đổi sang NV kế tiếp.\n\n"
