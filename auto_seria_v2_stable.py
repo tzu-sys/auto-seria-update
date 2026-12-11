@@ -1248,26 +1248,49 @@ class SeriaEngineV2:
         self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
         return True
 
-    def is_esc_menu_open(self, threshold=0.56):
+    def is_esc_menu_open(self, threshold=0.62):
         """
-        Nhận diện bảng Menu (khi bấm ESC trong ải hoặc ngoài Sảnh) qua 2 thẻ cố định:
-        [TRANG BỊ] & [KỸ NĂNG] ở cột bên phải (nới rộng khung quét ±30px chống lệch thanh tiêu đề).
+        Nhận diện bảng Menu (khi bấm ESC trong ải hoặc ngoài Sảnh) bằng so khớp Grayscale đa tỷ lệ
+        (giống LỐI CHƠI / Bảng Thưởng — cực kỳ ổn định, không bị vỡ nét như nhị phân White-Mask).
         """
-        ok1, s1 = self._match_white_mask_template("esc_menu_trang_bi", (980, 75, 1260, 220), threshold=threshold)
-        if ok1:
-            return True, s1, "TRANG BỊ"
-        ok2, s2 = self._match_white_mask_template("esc_menu_ky_nang", (980, 175, 1260, 320), threshold=threshold)
-        if ok2:
-            return True, s2, "KỸ NĂNG"
-        return False, max(s1, s2), ""
+        checks = [
+            ("esc_menu_trang_bi", (960, 70, 1280, 225), "TRANG BỊ"),
+            ("esc_menu_ky_nang", (960, 170, 1280, 325), "KỸ NĂNG"),
+        ]
+        best_overall = 0.0
+        for tpl_name, bbox, label in checks:
+            tpl = self.templates.get(tpl_name)
+            if tpl is None:
+                continue
+            screen = self.capture_screen(bbox)
+            if screen is None or screen.size == 0:
+                continue
+            scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+            tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+            sh, sw = scr_gray.shape[:2]
+            th, tw = tpl_gray.shape[:2]
+            best = 0.0
+            for sc in (0.90, 0.95, 1.00, 1.05, 1.10):
+                nw = max(10, int(tw * sc))
+                nh = max(8, int(th * sc))
+                if nw >= sw or nh >= sh:
+                    continue
+                rt = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+                res = cv2.matchTemplate(scr_gray, rt, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, _ = cv2.minMaxLoc(res)
+                if mx > best:
+                    best = float(mx)
+            if best > best_overall:
+                best_overall = best
+            if best >= threshold:
+                return True, best, label
+        return False, best_overall, ""
 
     def reload_current_char_to_lobby(self, use_smart_vision=True):
         """
-        Thoát ải về sảnh:
-        - Khi bật `use_smart_vision` (2 lớp an toàn):
-          + Ưu tiên 1: Bấm ESC -> Mắt Thần kiểm tra thấy [TRANG BỊ / KỸ NĂNG] mới bấm Cài Đặt -> Đổi NV -> [VÀO GAME] -> Mắt Thần Sảnh.
-          + Dự phòng an toàn: Nếu 2 lần ESC vẫn không thấy [TRANG BỊ / KỸ NĂNG] -> TUYỆT ĐỐI KHÔNG bấm Cài Đặt (tránh Đánh Thường),
-            chuyển sang bấm Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 505) -> Mắt Thần Sảnh!
+        Thoát ải về Sảnh Chính (chỉ chạy SAU KHI đã thấy & tắt xong bảng phần thưởng):
+        - Khi bật `use_smart_vision`: Thoát trực tiếp bằng Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 525) -> Mắt Thần Sảnh.
+          (Bỏ hẳn ESC & Bánh răng trong ải -> nhanh hơn ~10s/lượt và tuyệt đối không bấm nhầm Đánh Thường!)
         """
         if not use_smart_vision:
             self.log("\n-> Thoát về sảnh: Bấm [VÀO GAME] ngay nhân vật đang đứng sẵn (BỎ CHỌN SLOT)...")
@@ -1280,44 +1303,46 @@ class SeriaEngineV2:
             self.check_and_close_popups()
             return
 
-        self.log("\n-> [Thoát Ải 2 Lớp] Ưu tiên ESC -> Đổi NV (dự phòng Cửa Thoát Ải nếu ESC không ăn)...")
+        self.log("\n-> [Thoát Ải Trực Tiếp] Bấm Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 525) về Sảnh...")
         self.force_foreground()
 
-        # Nếu đã ở sẵn Sảnh Chính rồi thì không cần thoát nữa
+        # Nếu game đã tự đưa về Sảnh Chính sau khi tắt bảng thưởng -> không cần bấm thoát nữa
         if self.is_lobby_loaded(threshold=0.62)[0]:
             self.log("-> [OK] Nhân vật đã ở sẵn ngoài Sảnh Chính!")
             self.press_key('space', hold=0.10, delay=0.40)
             self.check_and_close_popups()
             return
 
-        # Ưu tiên 1: Chỉ bấm ESC ĐÚNG 1 LẦN (tránh bấm lần 2 đóng ngược lại Menu vừa mở!)
-        self.check_hotkeys()
-        self.press_esc(delay=1.6)
-        ok_menu, m_score, m_name = self.is_esc_menu_open()
-        if not ok_menu:
-            # Chờ thêm 0.8s quét lại 1 nhịp (KHÔNG bấm ESC lần 2!)
-            self._sleep_hotkeys(0.8)
-            ok_menu, m_score, m_name = self.is_esc_menu_open()
+        # Thử tối đa 2 lần bấm Icon Cửa Thoát Ải -> XÁC NHẬN (phòng trường hợp cú đầu bị lỡ do vừa tắt bảng thưởng)
+        for exit_try in range(1, 3):
+            self.check_hotkeys()
+            if self.is_lobby_loaded(threshold=0.62)[0]:
+                break
 
-        menu_opened = False
-        if ok_menu:
-            self.log(f"-> [OK] Mắt Thần xác nhận Menu ESC đã mở ({m_name}, score={m_score:.2f}) -> Thoát bằng Đổi NV!")
-            menu_opened = True
+            # Chờ tối đa 3.0s cho Icon Cửa Thoát Ải hiện rõ trên mép trên
+            t_wait_door = time.time()
+            while time.time() - t_wait_door < 3.0:
+                self.check_hotkeys()
+                if self._match_white_mask_template("dungeon_icon_exit", (725, 35, 815, 115), threshold=0.56)[0]:
+                    break
+                if self.is_lobby_loaded(threshold=0.62)[0]:
+                    break
+                self._sleep_hotkeys(0.3)
 
-        if menu_opened:
-            self.click_coord("btn_cai_dat_gear", delay=1.5, move_wait=0.25)
-            self.click_coord("btn_doi_nhan_vat", delay=1.0, move_wait=0.24)
-            if self.wait_for_char_select_open(timeout=8.0, post_buffer=0.4):
-                self.click_coord("btn_vao_game", delay=0.5, move_wait=0.25, clicks=2)
-                self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
-            else:
-                self.log("-> [Dự phòng] Chưa ra màn Chọn NV -> Kiểm tra & thoát qua Cửa Thoát Ải (765, 72)...")
-                self.press_esc(delay=0.8)
-                self._safe_exit_via_door_icon()
-        else:
-            # Dự phòng an toàn: ESC không mở được Menu -> KHÔNG bấm Cài Đặt (tránh Đánh Thường), dùng Cửa Thoát Ải có phân biệt cảnh báo!
-            self.log("-> [Dự phòng An Toàn] Không thấy [TRANG BỊ / KỸ NĂNG] sau 2 lần ESC -> Kiểm tra & thoát qua Cửa Thoát Ải (765, 72)!")
-            self._safe_exit_via_door_icon()
+            if self.is_lobby_loaded(threshold=0.62)[0]:
+                break
+
+            if exit_try > 1:
+                self.log("-> [Thử lại 2/2] Bấm lại Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 525)...")
+
+            exited = self._safe_exit_via_door_icon()
+            if not exited:
+                # Bị cảnh báo mất thưởng ('warn') và đã bấm HỦY -> không bấm thoát thêm
+                self.log("-> [Dừng thoát] Đã bấm HỦY cảnh báo mất thưởng để bảo vệ thưởng!")
+                return
+
+            if self.is_lobby_loaded(threshold=0.62)[0]:
+                break
 
         self.force_foreground()
         self.press_key('space', hold=0.10, delay=0.40)
@@ -4031,7 +4056,9 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.2 (Mới nhất)\n"
+            "★ Bản v1.2.3 (Mới nhất)\n"
+            "• Chuyển thoát ải Chinh Phạt & Ngục Tối sang bấm trực tiếp Icon Cửa Thoát Ải → XÁC NHẬN (nhanh hơn ~10s/lượt, bỏ hẳn ESC & Bánh răng trong ải).\n\n"
+            "★ Bản v1.2.2\n"
             "• Sửa lỗi bấm 2 lần ESC làm đóng ngược Menu & nới rộng vùng quét TRANG BỊ / KỸ NĂNG.\n"
             "• Chuẩn hóa tọa độ XÁC NHẬN (880, 525) / HỦY (475, 525) và sửa lỗi nhận nhầm bảng thoát an toàn thành cảnh báo.\n\n"
             "★ Bản v1.2.1\n"
