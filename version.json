@@ -1,7 +1,7 @@
 {
-  "version": "1.2.3",
-  "updated_at": "2026-12-11",
-  "changelog": "Chuyển thoát ải Chinh Phạt & Ngục Tối sang bấm trực tiếp Icon Cửa Thoát Ải (765, 72) -> XÁC NHẬN (880, 525) sau khi tắt bảng thưởng (nhanh hơn ~10s/lượt, bỏ hẳn ESC & Bánh răng trong ải, không bấm nhầm Đánh Thường)",
+  "version": "1.2.4",
+  "updated_at": "2026-12-12",
+  "changelog": "Tự đóng Popup che Sảnh khi thoát ải, nâng vòng quét vào ải 40s chống double lượt, chống bấm hụt nút CHUẨN BỊ & sửa lỗi ESC lần 2 bật Menu Sảnh khi hủy ghép trận, tích hợp Hộp Đen Giám Sát.",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

@@ -211,6 +211,100 @@ class SeriaEngineV2:
         self.delay_multiplier = 1.0
         self.speed_mode = '⚖ Chuẩn (1.0x)'
         self.filter_bots_cp_nt = False  # False = CP & Ngục vào ngay không từ chối; Cõi luôn lọc 4 Bot
+        self._bb_lock = threading.Lock()
+        self._bb_dir = os.path.join(_SCRIPT_DIR, "debug_logs")
+        self._bb_log_path = os.path.join(self._bb_dir, "last_run.log")
+        self._bb_active = False
+        self._bb_hb_idx = 0
+        self._bb_evt_idx = 0
+        self._bb_last_evt_ts = 0.0
+        self._bb_hb_thread = None
+
+    def blackbox_start(self, label="FullAuto"):
+        """Khởi tạo Hộp Đen ghi log + chụp nhịp tim 12s/lần + chụp khi có bất thường."""
+        try:
+            os.makedirs(self._bb_dir, exist_ok=True)
+            prev_log = os.path.join(self._bb_dir, "prev_run.log")
+            if os.path.exists(self._bb_log_path):
+                try:
+                    if os.path.exists(prev_log):
+                        os.remove(prev_log)
+                    os.replace(self._bb_log_path, prev_log)
+                except Exception:
+                    pass
+            for fn in os.listdir(self._bb_dir):
+                if fn.startswith(("hb_", "evt_")) and fn.endswith((".jpg", ".png")):
+                    try:
+                        os.remove(os.path.join(self._bb_dir, fn))
+                    except Exception:
+                        pass
+            with self._bb_lock:
+                self._bb_hb_idx = 0
+                self._bb_evt_idx = 0
+                self._bb_last_evt_ts = 0.0
+                self._bb_active = True
+                with open(self._bb_log_path, "w", encoding="utf-8") as f:
+                    f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] === BLACKBOX START ({label}) ===\n")
+            if not (self._bb_hb_thread and self._bb_hb_thread.is_alive()):
+                self._bb_hb_thread = threading.Thread(target=self._blackbox_heartbeat_loop, daemon=True)
+                self._bb_hb_thread.start()
+        except Exception:
+            pass
+
+    def blackbox_stop(self):
+        try:
+            with self._bb_lock:
+                if self._bb_active:
+                    self._bb_active = False
+                    with open(self._bb_log_path, "a", encoding="utf-8") as f:
+                        f.write(f"[{time.strftime('%H:%M:%S')}] === BLACKBOX STOP ===\n")
+        except Exception:
+            pass
+
+    def _blackbox_grab_jpg(self, filename):
+        try:
+            out_path = os.path.join(self._bb_dir, filename)
+            img = ImageGrab.grab(bbox=(0, 0, 1366, 768))
+            img.save(out_path, format="JPEG", quality=75)
+            return True
+        except Exception:
+            return False
+
+    def _blackbox_heartbeat_loop(self):
+        next_ts = time.time() + 6.0
+        while self._bb_active and self.is_running:
+            now = time.time()
+            if now >= next_ts:
+                fname = f"hb_{self._bb_hb_idx % 20:02d}.jpg"
+                if self._blackbox_grab_jpg(fname):
+                    self._bb_hb_idx += 1
+                    self.blackbox_write_log(f"[HB] -> {fname}", allow_snap=False)
+                next_ts = time.time() + 12.0
+            time.sleep(1.0)
+
+    def blackbox_write_log(self, text, allow_snap=True):
+        if not self._bb_active:
+            return
+        msg = str(text)
+        ts = f"{time.strftime('%H:%M:%S')}.{int((time.time() % 1) * 1000):03d}"
+        snap_note = ""
+        if allow_snap and self.is_running and self._bb_evt_idx < 80:
+            kws = ("[!", "Thử lại", "Hủy", "Dự phòng", "CHỐNG", "quá thời gian",
+                   "Hết ", "Kẹt", "HỒI SINH", "chưa vào", "Popup", "Lỗi", "Cảnh báo")
+            if any(k in msg for k in kws):
+                now = time.time()
+                if now - self._bb_last_evt_ts >= 2.5:
+                    self._bb_last_evt_ts = now
+                    self._bb_evt_idx += 1
+                    fname = f"evt_{self._bb_evt_idx:03d}.jpg"
+                    if self._blackbox_grab_jpg(fname):
+                        snap_note = f" [SNAP -> {fname}]"
+        try:
+            with self._bb_lock:
+                with open(self._bb_log_path, "a", encoding="utf-8") as f:
+                    f.write(f"[{ts}] {msg}{snap_note}\n")
+        except Exception:
+            pass
 
     def log(self, text):
         self.log_cb(str(text))
@@ -1090,10 +1184,11 @@ class SeriaEngineV2:
         - Khi phát hiện icon Sảnh rõ liên tục `stable_hits` nhịp (mỗi nhịp 0.5s) -> chờ thêm `post_buffer` rồi chạy tiếp ngay!
         - Nếu hết `timeout` mà chưa thấy -> tiếp tục an toàn.
         """
-        self.log(f"-> [Mắt Thần Sảnh] Chờ chuyển cảnh {min_wait:.1f}s rồi quét icon Sảnh (tối đa {timeout:.0f}s)...")
+        self.log(f"-> [Mắt Thần Sảnh] Chờ chuyển cảnh {min_wait:.1f}s rồi quét icon Sảnh (tự tắt Popup nếu bị che, tối đa {timeout:.0f}s)...")
         t_start = time.time()
         self._sleep_hotkeys(min_wait)
         hits = 0
+        last_popup_check = 0.0
         while time.time() - t_start < timeout:
             self.check_hotkeys()
             self.force_foreground()
@@ -1107,6 +1202,13 @@ class SeriaEngineV2:
                     return True
             else:
                 hits = 0
+                elapsed_now = time.time() - t_start
+                # Nếu đã qua 4.5s mà vẫn chưa thấy Sảnh -> kiểm tra & tắt Popup che màn hình ngay (mỗi 2.0s)
+                if elapsed_now >= 4.5 and (elapsed_now - last_popup_check) >= 2.0:
+                    last_popup_check = elapsed_now
+                    if self.check_and_close_popups(max_passes=1):
+                        self.log("-> [Mắt Thần Sảnh] Đã tắt Popup che Sảnh -> Tiếp tục quét icon Sảnh...")
+                        continue
             self._sleep_hotkeys(0.5)
         self.log(f"[!] Hết {timeout:.0f}s quét Sảnh Chính -> Tiếp tục thao tác...")
         return False
@@ -1399,10 +1501,31 @@ class SeriaEngineV2:
         except Exception:
             return 1
 
+    def _click_ready_and_verify(self):
+        """Bấm [CHUẨN BỊ] (866, 615) và quét kiểm tra lại; nếu bảng Chuẩn Bị vẫn còn thì bấm bổ sung."""
+        rx, ry = COORDS["btn_chuan_bi"]
+        self.spam_click(rx, ry, count=5, interval=0.06, label="Spam Chuẩn Bị")
+        time.sleep(0.25)
+        self.click(rx, ry, delay=0.6, move_wait=0.22, label="Xác nhận Chuẩn Bị")
+        screen_chk = self.capture_screen((0, 0, 1366, 768))
+        if screen_chk is not None and self.is_match_popup_open(screen_chk):
+            self.log("-> [Thử lại] Bảng Chuẩn Bị vẫn đang hiện -> Bấm bổ sung [CHUẨN BỊ] (866, 615)!")
+            self.click(rx, ry, delay=0.8, move_wait=0.22, label="Bấm lại Chuẩn Bị")
+
+    def _exit_match_lobby_safely(self):
+        """Thoát phòng chờ về Sảnh Chính an toàn: ESC 1 lần -> kiểm tra Sảnh, chỉ ESC lần 2 nếu chưa về Sảnh."""
+        if self.is_lobby_loaded(threshold=0.62)[0]:
+            return
+        self.press_esc(delay=1.2)
+        self.check_and_close_popups(max_passes=1)
+        if self.is_lobby_loaded(threshold=0.62)[0]:
+            return
+        self.press_esc(delay=1.2)
+
     def handle_ready_after_matchmaking(self, require_4_bots=True):
         """
         1. Chờ bảng "CHUẨN BỊ CHIẾN ĐẤU" xuất hiện (tối đa 11s, kiểm tra mỗi 0.25s).
-        2. Nếu `require_4_bots=False` (Chinh Phạt/Ngục chế độ vào nhanh): bấm [CHUẨN BỊ] vào trận ngay lập tức!
+        2. Nếu `require_4_bots=False` (Chinh Phạt/Ngục chế độ vào nhanh): đợi 0.3s ổn định rồi bấm [CHUẨN BỊ]!
         3. Nếu `require_4_bots=True` (Lọc 4 Bot): đếm người sẵn sàng -> đủ 4 vào ngay, dưới 4 bấm [TỪ CHỐI] chờ 6.0s ghép lại.
         """
         self.log("-> Đang chờ bảng ghép [Chuẩn Bị Chiến Đấu] xuất hiện...")
@@ -1424,10 +1547,9 @@ class SeriaEngineV2:
             return False
 
         if not require_4_bots:
+            time.sleep(0.30)
             self.log("-> [VÀO TRẬN NGAY - KHÔNG TỪ CHỐI] Spam click [CHUẨN BỊ] (866, 615)...")
-            self.spam_click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], count=5, interval=0.06, label="Spam Chuẩn Bị")
-            time.sleep(0.25)
-            self.click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], delay=1.0, move_wait=0.22, label="Xác nhận Chuẩn Bị")
+            self._click_ready_and_verify()
             return True
 
         # Cho thêm 0.3s để các thẻ Bot ổn định
@@ -1456,11 +1578,7 @@ class SeriaEngineV2:
 
         # TRƯỜNG HỢP 2: ĐỦ 4 NGƯỜI (1 NGƯỜI + 3 BOT HOÀN HẢO) -> BẤM CHUẨN BỊ NGAY!
         self.log("-> [ĐỦ 4 NGƯỜI - 3 BOT SẴN SÀNG] Spam click [CHUẨN BỊ] (866, 615) vào trận ngay!")
-        self.spam_click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], count=5, interval=0.06, label="Spam Chuẩn Bị")
-        time.sleep(0.25)
-
-        # Click thêm xác nhận
-        self.click(COORDS["btn_chuan_bi"][0], COORDS["btn_chuan_bi"][1], delay=1.0, move_wait=0.22, label="Xác nhận Chuẩn Bị")
+        self._click_ready_and_verify()
         return True
 
     def _matchmake_stage_with_reset(self, stage_name, open_team_fn, match_btn="btn_ghep_cap_nhanh", max_cycles=4, max_declines=3, require_4_bots=True):
@@ -1971,51 +2089,103 @@ class SeriaEngineV2:
                 best = float(mx)
         return (best >= threshold), best
 
+    def _match_gray_template(self, tpl_name, bbox, threshold=0.64, scales=(0.90, 0.95, 1.00, 1.05, 1.10)):
+        """So khớp Grayscale đa tỷ lệ (ổn định ngay cả khi nền trời ải sáng trắng)."""
+        tpl = self.templates.get(tpl_name)
+        if tpl is None:
+            return False, 0.0
+        screen = self.capture_screen(bbox)
+        if screen is None or screen.size == 0:
+            return False, 0.0
+        scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+        tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
+        sh, sw = scr_gray.shape[:2]
+        th, tw = tpl_gray.shape[:2]
+        best = 0.0
+        for sc in scales:
+            nw = max(8, int(tw * sc))
+            nh = max(8, int(th * sc))
+            if nw >= sw or nh >= sh:
+                continue
+            rt = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+            res = cv2.matchTemplate(scr_gray, rt, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, _ = cv2.minMaxLoc(res)
+            if mx > best:
+                best = float(mx)
+        return (best >= threshold), best
+
     def is_dungeon_hud_open(self, threshold=0.62):
-        """Nhận diện HUD trong ải (chung cho Chinh Phạt, Ngục Tối, Cõi) qua Icon Cửa Thoát & Đồng Hồ mép trên."""
-        ok1, s1 = self._match_white_mask_template("dungeon_icon_exit", (725, 35, 815, 115), threshold=threshold)
+        """Nhận diện HUD trong ải (chung cho Chinh Phạt, Ngục Tối, Cõi) bằng cả Grayscale & White-Mask."""
+        ok1, s1 = self._match_gray_template("dungeon_icon_exit", (715, 25, 825, 125), threshold=threshold + 0.03)
         if ok1:
             return True, s1
-        ok2, s2 = self._match_white_mask_template("dungeon_icon_clock", (560, 35, 645, 115), threshold=threshold)
+        ok2, s2 = self._match_gray_template("dungeon_icon_clock", (550, 25, 655, 125), threshold=threshold + 0.03)
         if ok2:
             return True, s2
-        return False, max(s1, s2)
+        ok3, s3 = self._match_white_mask_template("dungeon_icon_exit", (725, 35, 815, 115), threshold=threshold)
+        if ok3:
+            return True, s3
+        ok4, s4 = self._match_white_mask_template("dungeon_icon_clock", (560, 35, 645, 115), threshold=threshold)
+        if ok4:
+            return True, s4
+        return False, max(s1, s2, s3, s4)
 
     def is_cutscene_skip_open(self, threshold=0.65):
-        """Nhận diện chữ [P Bỏ qua] góc trên phải khi đang chạy Cutscene."""
+        """Nhận diện chữ [P Bỏ qua] góc trên phải khi đang chạy Cutscene (Grayscale & White-Mask)."""
+        ok1, s1 = self._match_gray_template("cutscene_skip_p", (1120, 40, 1330, 145), threshold=threshold)
+        if ok1:
+            return True, s1
         return self._match_white_mask_template("cutscene_skip_p", (1130, 50, 1320, 135), threshold=threshold)
 
-    def wait_for_dungeon_entered(self, stage_label="Ải", min_wait=2.5, timeout=25.0, post_buffer=0.8):
+    def wait_for_dungeon_entered(self, stage_label="Ải", min_wait=2.0, timeout=40.0, post_buffer=0.6):
         """
-        Chờ load xong vào bên trong ải (dùng chung cho Chinh Phạt, Ngục Tối, Cõi Hư Không):
-        - Chờ chuyển cảnh `min_wait`.
-        - Quét song song [P Bỏ qua] (tự bấm P skip cutscene mở màn) và [HUD trong ải (Đồng Hồ / Cửa Thoát)].
-        - Khi thấy HUD trong ải rõ liên tục 2 nhịp -> chờ thêm `post_buffer` rồi bắt đầu thao tác ngay đúng nhịp!
+        1 vòng quét duy nhất sau khi bấm [CHUẨN BỊ] (tối đa `timeout=40.0s`, đủ cả lúc chờ người chơi khác bấm):
+        - Thấy [P Bỏ qua] -> bấm ngay phím [P] skip cutscene.
+        - Thấy [HUD trong ải (Cửa Thoát / Đồng Hồ)] rõ 2 nhịp liên tiếp -> xác nhận vào ải (True).
+        - Thấy [Bảng Thưởng / CHIẾN THẮNG] (đồng đội mạnh clear quá nhanh) -> trả về True ngay để đi tắt bảng thưởng!
+        - Chỉ trả về False (hủy lượt) nếu chưa từng thấy dấu hiệu trong ải nào và bị đá về Sảnh Chính sau 15s hoặc hết 40s.
         """
-        self.log(f"-> [Mắt Thần Đầu Ải - {stage_label}] Chờ load vào ải (tự skip Cutscene, tối đa {timeout:.0f}s)...")
+        self.log(f"-> [Mắt Thần Đầu Ải - {stage_label}] Quét vào ải (tự skip Cutscene, tối đa {timeout:.0f}s)...")
         t0 = time.time()
         self._sleep_hotkeys(min_wait)
         hud_hits = 0
+        saw_dungeon_sign = False
         while time.time() - t0 < timeout:
             self.check_hotkeys()
             self.force_foreground()
+            elapsed = time.time() - t0
+
             if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                saw_dungeon_sign = True
                 self.log(f"-> [Cutscene] Phát hiện [P Bỏ qua] đầu ải {stage_label} -> Bấm phím [P] bỏ qua!")
                 self.press_key('p', hold=0.07, delay=0.25)
                 hud_hits = 0
                 continue
+
             ok_hud, score = self.is_dungeon_hud_open(threshold=0.62)
             if ok_hud:
+                saw_dungeon_sign = True
                 hud_hits += 1
                 if hud_hits >= 2:
-                    elapsed = time.time() - t0
                     self.log(f"-> [OK] Đã vào trong ải {stage_label} sau {elapsed:.1f}s (HUD score={score:.2f})! Ổn định {post_buffer:.1f}s...")
                     self._sleep_hotkeys(post_buffer)
                     return True
             else:
                 hud_hits = 0
+
+            # Trường hợp đồng đội quá mạnh clear Boss ngay lúc mình vừa load xong -> đã hiện Bảng Thưởng / CHIẾN THẮNG
+            if elapsed >= 5.0:
+                if self.is_dungeon_reward_open(threshold=0.72)[0] or self.is_coi_victory_open(threshold=0.72)[0]:
+                    self.log(f"-> [OK] Phát hiện {stage_label} đã vào thẳng màn hình Thưởng/Chiến Thắng sau {elapsed:.1f}s!")
+                    return True
+
+            # Chỉ hủy lượt sớm khi chưa từng thấy dấu hiệu trong ải và đã bị đá hẳn về Sảnh Chính sau 15s
+            if not saw_dungeon_sign and elapsed >= 15.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+                self.log(f"-> [Hủy sớm] Sau {elapsed:.1f}s thấy đã bị đá về Sảnh Chính (trận bị hủy ghép)!")
+                return False
+
             self._sleep_hotkeys(0.35)
-        self.log(f"[!] Hết {timeout:.0f}s quét HUD đầu ải {stage_label} -> Bắt đầu thao tác dự phòng...")
+        self.log(f"[!] Hết {timeout:.0f}s quét HUD đầu ải {stage_label} (chưa vào được ải).")
         return False
 
     def run_coi_hu_khong_once(self, use_victory_detect=True):
@@ -2034,7 +2204,7 @@ class SeriaEngineV2:
             return False
 
         if use_victory_detect:
-            if not self.wait_for_dungeon_entered(stage_label="Cõi Hư Không", min_wait=2.5, timeout=18.0, post_buffer=0.8):
+            if not self.wait_for_dungeon_entered(stage_label="Cõi Hư Không", min_wait=2.0, timeout=40.0, post_buffer=0.8):
                 self.log("-> [Hủy lượt] Chưa vào được ải Cõi Hư Không (có thể bị hủy ghép) -> Thoát phòng chờ & thử lại lượt này!")
                 if not self.is_lobby_loaded(threshold=0.62)[0]:
                     self.press_esc(delay=1.2)
@@ -2463,11 +2633,9 @@ class SeriaEngineV2:
             return False
 
         if use_reward_detect:
-            if not self.wait_for_dungeon_entered(stage_label="Chinh Phạt", min_wait=2.5, timeout=18.0, post_buffer=0.6):
+            if not self.wait_for_dungeon_entered(stage_label="Chinh Phạt", min_wait=2.0, timeout=40.0, post_buffer=0.6):
                 self.log("-> [Hủy lượt] Chưa vào được ải Chinh Phạt (có thể có người từ chối / hủy ghép) -> Thoát phòng chờ & giữ nguyên lượt!")
-                if not self.is_lobby_loaded(threshold=0.62)[0]:
-                    self.press_esc(delay=1.2)
-                    self.press_esc(delay=1.2)
+                self._exit_match_lobby_safely()
                 return False
         else:
             self.log("-> Đang load vào ải Chinh Phạt (chờ 5.0s & bấm P skip cutscene)...")
@@ -2513,11 +2681,9 @@ class SeriaEngineV2:
             return False
 
         if use_reward_detect:
-            if not self.wait_for_dungeon_entered(stage_label="Ngục Tối", min_wait=2.5, timeout=18.0, post_buffer=0.6):
+            if not self.wait_for_dungeon_entered(stage_label="Ngục Tối", min_wait=2.0, timeout=40.0, post_buffer=0.6):
                 self.log("-> [Hủy lượt] Chưa vào được ải Ngục Tối (có thể có người từ chối / hủy ghép) -> Thoát phòng chờ & giữ nguyên lượt!")
-                if not self.is_lobby_loaded(threshold=0.62)[0]:
-                    self.press_esc(delay=1.2)
-                    self.press_esc(delay=1.2)
+                self._exit_match_lobby_safely()
                 return False
         else:
             self.log("-> Đang load vào ải Ngục Tối (chờ 9.0s ổn định màn hình)...")
@@ -4056,7 +4222,12 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.3 (Mới nhất)\n"
+            "★ Bản v1.2.4 (Mới nhất)\n"
+            "• Tự đóng Popup che Sảnh ngay khi vừa thoát ải / đổi nhân vật.\n"
+            "• Nâng vòng quét vào ải lên 40s chống mất lượt / chạy double lượt khi bấm Chuẩn Bị sớm.\n"
+            "• Chống bấm hụt nút CHUẨN BỊ & sửa lỗi ESC lần 2 bật Menu Sảnh khi hủy ghép trận.\n"
+            "• Tích hợp Hộp Đen Giám Sát (core/debug_logs/).\n\n"
+            "★ Bản v1.2.3\n"
             "• Chuyển thoát ải Chinh Phạt & Ngục Tối sang bấm trực tiếp Icon Cửa Thoát Ải → XÁC NHẬN (nhanh hơn ~10s/lượt, bỏ hẳn ESC & Bánh răng trong ải).\n\n"
             "★ Bản v1.2.2\n"
             "• Sửa lỗi bấm 2 lần ESC làm đóng ngược Menu & nới rộng vùng quét TRANG BỊ / KỸ NĂNG.\n"
@@ -4096,6 +4267,12 @@ class AutoSeriaV2App:
         btn_close.pack(pady=(2, 10))
 
     def append_log(self, text):
+        try:
+            if hasattr(self, "engine"):
+                self.engine.blackbox_write_log(text)
+        except Exception:
+            pass
+
         def _append():
             self.log_txt.insert(tk.END, text + "\n")
             self.log_txt.see(tk.END)
@@ -4690,6 +4867,7 @@ class AutoSeriaV2App:
         self.save_config()
         self.engine.lock_game_window()
         self.engine.is_running = True
+        self.engine.blackbox_start("CurrentChar")
         self.engine.set_speed_mode(self.speed_mode_var.get())
         self.engine.filter_bots_cp_nt = self.filter_bots_cp_nt_var.get()
         self.status_var.set("Đang chạy NV hiện tại...")
@@ -4735,6 +4913,7 @@ class AutoSeriaV2App:
                 self.append_log(f"\n[!] Lỗi phát sinh: {e}")
             finally:
                 self.engine.is_running = False
+                self.engine.blackbox_stop()
                 self.status_var.set("Sẵn sàng")
 
         self.worker_thread = threading.Thread(target=_current_worker, daemon=True)
@@ -4751,6 +4930,7 @@ class AutoSeriaV2App:
         self.save_config()
         self.engine.lock_game_window()
         self.engine.is_running = True
+        self.engine.blackbox_start("FullAuto")
         self.engine.set_speed_mode(self.speed_mode_var.get())
         self.engine.filter_bots_cp_nt = self.filter_bots_cp_nt_var.get()
         self.status_var.set("Đang chạy Full Auto...")
@@ -4801,6 +4981,7 @@ class AutoSeriaV2App:
                 self.append_log(f"\n[!] Lỗi ngoài dự tính: {e}")
             finally:
                 self.engine.is_running = False
+                self.engine.blackbox_stop()
                 self.status_var.set("Sẵn sàng")
 
         self.worker_thread = threading.Thread(target=_full_worker, daemon=True)
@@ -4808,6 +4989,7 @@ class AutoSeriaV2App:
 
     def stop_auto(self):
         self.engine.is_running = False
+        self.engine.blackbox_stop()
         self.engine.is_paused = False
         self.status_var.set("Đã dừng")
         self.append_log("\n[!] Bấm dừng khẩn cấp.")
