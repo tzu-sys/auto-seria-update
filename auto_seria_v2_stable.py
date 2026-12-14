@@ -14,6 +14,7 @@ Tích hợp:
 import sys
 import os
 import time
+import math
 import json
 import base64
 import ctypes
@@ -211,6 +212,9 @@ class SeriaEngineV2:
         self.delay_multiplier = 1.0
         self.speed_mode = '⚖ Chuẩn (1.0x)'
         self.filter_bots_cp_nt = False  # False = CP & Ngục vào ngay không từ chối; Cõi luôn lọc 4 Bot
+        self.cam_px_per_deg = 2.1
+        self.cam_sign = 1
+        self.cam_use_rel = False
         self._bb_lock = threading.Lock()
         self._bb_dir = os.path.join(_SCRIPT_DIR, "debug_logs")
         self._bb_log_path = os.path.join(self._bb_dir, "last_run.log")
@@ -1303,7 +1307,7 @@ class SeriaEngineV2:
         return "none", max(s_warn, s_safe)
 
     def is_revive_popup_open(self, threshold=0.62):
-        """Nhận diện nút [HỒI SINH TẠI CHỖ] khi nhân vật bị Boss đánh bại -> trả về (True, cx, cy, score)."""
+        """Nhận diện nút [HỒI SINH TẠI CHỖ] khi nhân vật bị Boss đánh bại (Grayscale >= 0.72 hoặc White-Mask >= 0.56)."""
         tpl = self.templates.get("btn_hoi_sinh_tai_cho")
         if tpl is None:
             return False, 912, 585, 0.0
@@ -1311,27 +1315,33 @@ class SeriaEngineV2:
         screen = self.capture_screen(bbox)
         if screen is None or screen.size == 0:
             return False, 912, 585, 0.0
+        scr_gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+        tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY)
         sub_m = self._to_white_mask(screen)
         tpl_m = self._to_white_mask(tpl)
-        if np.count_nonzero(tpl_m) < 25 or np.count_nonzero(sub_m) < 25:
-            return False, 912, 585, 0.0
         best = 0.0
         best_cx, best_cy = 912, 585
-        sh, sw = sub_m.shape[:2]
-        th, tw = tpl_m.shape[:2]
+        sh, sw = scr_gray.shape[:2]
+        th, tw = tpl_gray.shape[:2]
         for sc in (0.95, 1.00, 1.05):
             nw = max(8, int(tw * sc))
             nh = max(8, int(th * sc))
             if nw >= sw or nh >= sh:
                 continue
-            rt = tpl_m if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_m, (nw, nh))
-            res = cv2.matchTemplate(sub_m, rt, cv2.TM_CCOEFF_NORMED)
-            _, mx, _, max_loc = cv2.minMaxLoc(res)
-            if mx > best:
-                best = float(mx)
-                best_cx = bbox[0] + max_loc[0] + nw // 2
-                best_cy = bbox[1] + max_loc[1] + nh // 2
-        return (best >= threshold), best_cx, best_cy, best
+            rg = tpl_gray if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_gray, (nw, nh))
+            _, g_mx, _, g_loc = cv2.minMaxLoc(cv2.matchTemplate(scr_gray, rg, cv2.TM_CCOEFF_NORMED))
+            if g_mx >= 0.72 and g_mx > best:
+                best = float(g_mx)
+                best_cx = bbox[0] + g_loc[0] + nw // 2
+                best_cy = bbox[1] + g_loc[1] + nh // 2
+            if np.count_nonzero(tpl_m) >= 25 and np.count_nonzero(sub_m) >= 25:
+                rm = tpl_m if abs(sc - 1.0) < 1e-3 else cv2.resize(tpl_m, (nw, nh))
+                _, w_mx, _, w_loc = cv2.minMaxLoc(cv2.matchTemplate(sub_m, rm, cv2.TM_CCOEFF_NORMED))
+                if w_mx >= 0.56 and w_mx > best:
+                    best = float(w_mx)
+                    best_cx = bbox[0] + w_loc[0] + nw // 2
+                    best_cy = bbox[1] + w_loc[1] + nh // 2
+        return (best > 0.0), best_cx, best_cy, best
 
     def _safe_exit_via_door_icon(self):
         """
@@ -1796,7 +1806,8 @@ class SeriaEngineV2:
         left_wait_after_seconds=10.0,
         v_wait_seconds=2.0,
         fly_straight_seconds=12.0,
-        fly_steer_a_seconds=1.0
+        fly_steer_a_seconds=1.0,
+        use_new_jalm_route=False
     ):
         """
         Quy trình chuẩn từ Jalm vào thẳng khu vực Boss 1:
@@ -1812,6 +1823,77 @@ class SeriaEngineV2:
         self.check_hotkeys()
         self.force_foreground()
 
+        if use_new_jalm_route:
+            self.log("-> [Tại Jalm - Lộ Trình Mới] V(1.5s) -> Giữ W + nhấp Shift -> W(5.0s) -> W+D(2.0s) -> W(3.0s) -> Đợi 7s...")
+            self.press_key('v', hold=0.18, delay=1.5)
+            pydirectinput.keyDown("w")
+            try:
+                def _hold_dir(dir_key, sec):
+                    if dir_key:
+                        pydirectinput.keyDown(dir_key)
+                    t_s = time.time()
+                    try:
+                        while time.time() - t_s < sec:
+                            self.check_hotkeys()
+                            time.sleep(0.03)
+                    finally:
+                        if dir_key:
+                            pydirectinput.keyUp(dir_key)
+
+                pydirectinput.keyDown("shift")
+                time.sleep(0.10)
+                pydirectinput.keyUp("shift")
+                _hold_dir(None, 5.0)
+                _hold_dir("d", 2.0)
+                _hold_dir(None, 3.0)
+            finally:
+                self.release_movement_keys()
+                time.sleep(0.15)
+
+            self.log("-> [Lộ Trình Mới] Đứng yên đợi 7.0s dọn quái...")
+            self._sleep_hotkeys(7.0)
+
+            self.log("-> [Lộ Trình Mới] Giữ Shift (3.0s) bật ván -> bấm V (1.5s) -> W(3s) -> W+Space(1s) -> W+A(0.75s) -> W(4s) vào Boss 1...")
+            self.activate_hoverboard(hold_seconds=3.0)
+            self.press_key('v', hold=0.18, delay=1.5)
+            pydirectinput.keyDown("w")
+            try:
+                t_s = time.time()
+                while time.time() - t_s < 3.0:
+                    self.check_hotkeys()
+                    time.sleep(0.03)
+                pydirectinput.keyDown("space")
+                t_s = time.time()
+                while time.time() - t_s < 1.0:
+                    self.check_hotkeys()
+                    time.sleep(0.03)
+                pydirectinput.keyUp("space")
+                pydirectinput.keyDown("a")
+                t_s = time.time()
+                while time.time() - t_s < 1.0:
+                    self.check_hotkeys()
+                    time.sleep(0.03)
+                pydirectinput.keyUp("a")
+                t_s = time.time()
+                while time.time() - t_s < 4.25:
+                    self.check_hotkeys()
+                    time.sleep(0.03)
+            finally:
+                self.release_movement_keys()
+                time.sleep(0.15)
+            return
+        else:
+            return self._fly_from_jalm_old_steps(
+                curve_wa_seconds, v_pause_seconds, sprint_to_mob_seconds,
+                steer_d_seconds, wait_mob_seconds, left_a_seconds,
+                left_wait_after_seconds, v_wait_seconds
+            )
+
+    def _fly_from_jalm_old_steps(
+        self, curve_wa_seconds, v_pause_seconds, sprint_to_mob_seconds,
+        steer_d_seconds, wait_mob_seconds, left_a_seconds,
+        left_wait_after_seconds, v_wait_seconds
+    ):
         # 1. Sau khi đến Jalm: giữ W + A trong 2s để bo cua trái
         self.log("-> [Tại Jalm] Giữ [W + A] 2.0s để bẻ lái sang trái ôm theo lòng đường cong...")
         pydirectinput.keyDown("w")
@@ -2001,17 +2083,30 @@ class SeriaEngineV2:
             pydirectinput.keyUp("a")
 
             t_fly2 = time.time()
+            last_p_chk = 0.0
+            boss1_cutscene_skipped = False
             while time.time() - t_fly2 < 4.0:
                 self.check_hotkeys()
+                now_s = time.time()
+                if now_s - last_p_chk >= 0.40:
+                    last_p_chk = now_s
+                    if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                        boss1_cutscene_skipped = True
+                        break
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
             time.sleep(0.3)
 
+        if boss1_cutscene_skipped:
+            self.log("-> [Mắt Thần Cutscene Boss 1] Thấy [P Bỏ qua] -> Bấm P & chuyển thẳng sang bước Boss 1!")
+            self.press_key('p', hold=0.06, delay=0.25)
+            return True
+
         self.log("[OK] Đã hoàn thành Bước 8 (W 1s -> Đợi 3s -> Space -> W 1s -> A 0.5s -> W 4s vào Boss 1)!")
         return True
 
-    def run_coi_hu_khong_to_cau_be(self):
+    def run_coi_hu_khong_to_cau_be(self, use_new_jalm_route=False):
         """
         Đi 1 mạch từ xuất phát qua Jalm vào thẳng khe Boss:
         1. Bật ván bay: Shift 3s
@@ -2040,8 +2135,8 @@ class SeriaEngineV2:
         self.log("-> Bấm nhẹ phím [D] trước khi vào Bước 2...")
         self.press_key('d', hold=0.15, delay=0.15)
 
-        # Chặng 2: Bật ván 1 lần + Space phi thẳng tới Jalm
-        self.fly_straight_high_to_jalm(seconds=7.0)
+        # Chặng 2: Bật ván 1 lần + Space phi thẳng tới Jalm (8.5s cho lộ trình mới, 7s cho lộ trình cũ)
+        self.fly_straight_high_to_jalm(seconds=8.5 if use_new_jalm_route else 7.0)
 
         # Chặng 3: Tại Jalm: W+A 2s -> Bấm V đợi 2s -> Giữ W+Shift vào bãi quái kết hợp D nhẹ -> Đợi 7.5s -> Đợi 2s + Space -> Nhấp A 0.5s -> Thả phím đợi 10s -> Bấm V đợi 2s -> Space 0.8s -> Giữ W 10s (giây 3 nhấp A 1s) vào Boss 1
         self.fly_from_jalm_to_platform2(
@@ -2054,7 +2149,8 @@ class SeriaEngineV2:
             left_wait_after_seconds=10.0,
             v_wait_seconds=2.0,
             fly_straight_seconds=12.0,
-            fly_steer_a_seconds=1.0
+            fly_steer_a_seconds=1.0,
+            use_new_jalm_route=use_new_jalm_route
         )
 
         self.log("[OK] Đã hoàn thành toàn bộ lộ trình Cõi Hư Không vào khu vực Boss 1!")
@@ -2188,7 +2284,7 @@ class SeriaEngineV2:
         self.log(f"[!] Hết {timeout:.0f}s quét HUD đầu ải {stage_label} (chưa vào được ải).")
         return False
 
-    def run_coi_hu_khong_once(self, use_victory_detect=True):
+    def run_coi_hu_khong_once(self, use_victory_detect=True, use_new_jalm_route=False):
         """
         Quy trình đầy đủ đi 1 ải Cõi Hư Không (Khe Nứt) ghép với Bot 4 người:
         1. Mở sảnh và ghép cặp lọc Bot 4 người (cơ chế chống văng giống Chinh Phạt & Ngục Tối)
@@ -2218,7 +2314,87 @@ class SeriaEngineV2:
                 self.press_key('p', hold=0.07, delay=0.15)
 
         # Chạy toàn bộ lộ trình ván bay tới sảnh Boss 1
-        self.run_coi_hu_khong_to_cau_be()
+        self.run_coi_hu_khong_to_cau_be(use_new_jalm_route=use_new_jalm_route)
+
+        if use_new_jalm_route:
+            self.log("-> [Lộ Trình Mới - Boss 1] Quét [P Bỏ qua] -> W(10s) -> W+D(2s) -> W(4s, quét P) -> sang Boss 2...")
+            t_p0 = time.time()
+            while time.time() - t_p0 < 5.0:
+                self.check_hotkeys()
+                if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                    self.log("-> [Mắt Thần Cutscene] Thấy [P Bỏ qua] -> Bấm P!")
+                    self.press_key('p', hold=0.06, delay=0.25)
+                    break
+                time.sleep(0.30)
+
+            boss2_cutscene_seen = False
+            pydirectinput.keyDown("w")
+            try:
+                t_s = time.time()
+                last_p_chk = 0.0
+                while time.time() - t_s < 10.0:
+                    self.check_hotkeys()
+                    now_s = time.time()
+                    if (now_s - t_s) >= 6.0 and (now_s - last_p_chk) >= 0.4:
+                        last_p_chk = now_s
+                        if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                            boss2_cutscene_seen = True
+                            break
+                    time.sleep(0.05)
+
+                if not boss2_cutscene_seen:
+                    pydirectinput.keyDown("d")
+                    t_s = time.time()
+                    while time.time() - t_s < 2.0:
+                        self.check_hotkeys()
+                        now_s = time.time()
+                        if now_s - last_p_chk >= 0.4:
+                            last_p_chk = now_s
+                            if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                                boss2_cutscene_seen = True
+                                break
+                        time.sleep(0.05)
+                    pydirectinput.keyUp("d")
+
+                if not boss2_cutscene_seen:
+                    t_s = time.time()
+                    while time.time() - t_s < 4.0:
+                        self.check_hotkeys()
+                        now_s = time.time()
+                        if now_s - last_p_chk >= 0.4:
+                            last_p_chk = now_s
+                            if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                                boss2_cutscene_seen = True
+                                break
+                        time.sleep(0.05)
+            finally:
+                self.release_movement_keys()
+                time.sleep(0.15)
+
+            if boss2_cutscene_seen:
+                self.log("-> [Mắt Thần Cutscene Boss 2] Thấy [P Bỏ qua] -> Bấm P & nhảy thẳng vào Boss 2!")
+                self.press_key('p', hold=0.06, delay=0.25)
+            else:
+                self.log("-> [Lộ Trình Mới] Đợi 1.0s + nhấp Shift -> Đợi 10s (giây 5 nhấp Shift) -> W(2s) -> Đợi 10s -> W(1.5s)...")
+                self._sleep_hotkeys(1.0)
+                self.press_key('shift', hold=0.1, delay=0.2)
+                t_w10 = time.time()
+                sh_tapped = False
+                while time.time() - t_w10 < 10.0:
+                    self.check_hotkeys()
+                    if not sh_tapped and (time.time() - t_w10) >= 5.0:
+                        sh_tapped = True
+                        self.press_key('shift', hold=0.1, delay=0.1)
+                    time.sleep(0.1)
+                self.move_forward_continuous(seconds=2.0)
+                self._sleep_hotkeys(10.0)
+                self.move_forward_continuous(seconds=1.5)
+
+            return self.finish_coi_hu_khong_boss2_and_exit(
+                wait_boss2_seconds=300.0 if use_victory_detect else 40.0,
+                use_victory_detect=use_victory_detect,
+                simple_w_3s=True,
+            )
 
         # Sau khi tới sảnh Boss 1: Đợi 7.0s cho Bot dọn Boss 1
         self.log("-> Đang trong khu vực Boss 1: Đợi 7.0s cho Bot đánh gục Boss 1...")
@@ -2245,6 +2421,391 @@ class SeriaEngineV2:
             use_victory_detect=use_victory_detect,
         )
 
+    # --------------------------------------------------------------------------
+    # TEST RIÊNG: LỘ TRÌNH CÕI HƯ KHÔNG MẮT THẦN (CHỐNG KẸT MINI-MAP + NHIỆM VỤ)
+    # --------------------------------------------------------------------------
+    def is_coi_quest_active(self, tpl_name, threshold=0.74):
+        """Nhận diện tiêu đề nhiệm vụ Cõi góc trái (Sấm Chớp / Sâu Trong / Trời Sập)."""
+        return self._match_white_mask_template(tpl_name, (45, 210, 250, 268), threshold=threshold)
+
+    def _coi_smart_move(self, keys, duration, check_stuck=True, stop_on_quest=None, stop_on_cutscene=True, stuck_dir="a", use_v_on_stuck=False):
+        """Di chuyển giữ phím kèm Mắt Thần: tự skip Cutscene, tự Hồi Sinh, dừng khi đổi nhiệm vụ & chống kẹt Mini-map."""
+        self.check_hotkeys()
+        self.force_foreground()
+        for k in keys:
+            pydirectinput.keyDown(k)
+        t0 = time.time()
+        last_scan = 0.0
+        last_mm_gray = None
+        last_mm_move_ts = t0
+        stuck_recoveries = 0
+        reason = "done"
+        try:
+            while time.time() - t0 < duration:
+                self.check_hotkeys()
+                now = time.time()
+                if now - last_scan >= 0.40:
+                    last_scan = now
+                    if stop_on_cutscene and self.is_cutscene_skip_open(threshold=0.65)[0]:
+                        self.log("-> [Mắt Thần Cutscene Cõi] Thấy [P Bỏ qua] -> Bấm P!")
+                        for k in reversed(keys):
+                            pydirectinput.keyUp(k)
+                        self.press_key("p", hold=0.06, delay=0.25)
+                        reason = "cutscene"
+                        break
+                    if stop_on_quest and self.is_coi_quest_active(stop_on_quest, threshold=0.74)[0]:
+                        self.log(f"-> [Mắt Thần Nhiệm Vụ Cõi] Đã chuyển sang [{stop_on_quest}]!")
+                        reason = "quest"
+                        break
+                    rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
+                    if rev_open:
+                        for k in reversed(keys):
+                            pydirectinput.keyUp(k)
+                        self.log(f"-> [HỒI SINH CÕI] score={r_sc:.2f} -> Bấm Hồi Sinh Tại Chỗ!")
+                        self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                        for k in keys:
+                            pydirectinput.keyDown(k)
+                        last_mm_move_ts = time.time()
+                        continue
+                    if check_stuck and ("w" in keys) and stuck_recoveries < 2:
+                        mm = self.capture_screen((1205, 32, 1340, 162))
+                        if mm is not None and mm.size > 0:
+                            mm_g = cv2.cvtColor(mm, cv2.COLOR_BGR2GRAY)
+                            if last_mm_gray is not None and mm_g.shape == last_mm_gray.shape:
+                                diff = float(np.mean(cv2.absdiff(mm_g, last_mm_gray)))
+                                if diff >= 2.2:
+                                    last_mm_move_ts = now
+                                elif (now - last_mm_move_ts) >= 1.25:
+                                    stuck_recoveries += 1
+                                    self.log(f"-> [Chống Kẹt Mini-map #{stuck_recoveries}] Đứng yên (diff={diff:.2f}) -> Space + lách [{stuck_dir.upper()}]!")
+                                    for k in reversed(keys):
+                                        pydirectinput.keyUp(k)
+                                    self.press_key("space", hold=0.12, delay=0.15)
+                                    if use_v_on_stuck:
+                                        self.press_key("v", hold=0.08, delay=0.15)
+                                    pydirectinput.keyDown(stuck_dir)
+                                    time.sleep(0.32)
+                                    pydirectinput.keyUp(stuck_dir)
+                                    for k in keys:
+                                        pydirectinput.keyDown(k)
+                                    last_mm_move_ts = time.time()
+                            last_mm_gray = mm_g
+                time.sleep(0.05)
+        finally:
+            for k in reversed(keys):
+                pydirectinput.keyUp(k)
+            time.sleep(0.05)
+        return reason
+
+    def _coi_smart_wait(self, max_seconds, stop_on_quest=None, stop_on_cutscene=True, label=""):
+        """Đợi tối đa `max_seconds` với Mắt Thần: tự skip Cutscene, tự Hồi Sinh, dừng sớm khi đổi nhiệm vụ."""
+        if label:
+            self.log(f"-> [{label}] Đợi tối đa {max_seconds:.1f}s (canh Cutscene/Hồi Sinh/Nhiệm Vụ)...")
+        t0 = time.time()
+        while time.time() - t0 < max_seconds:
+            self.check_hotkeys()
+            if stop_on_cutscene and self.is_cutscene_skip_open(threshold=0.65)[0]:
+                self.log("-> [Mắt Thần Cutscene Cõi] Thấy [P Bỏ qua] -> Bấm P!")
+                self.press_key("p", hold=0.06, delay=0.25)
+                return "cutscene"
+            if stop_on_quest and self.is_coi_quest_active(stop_on_quest, threshold=0.74)[0]:
+                self.log(f"-> [Mắt Thần Nhiệm Vụ Cõi] Đã tới [{stop_on_quest}] sau {time.time()-t0:.1f}s!")
+                return "quest"
+            rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
+            if rev_open:
+                self.log(f"-> [HỒI SINH CÕI] score={r_sc:.2f} -> Bấm Hồi Sinh Tại Chỗ!")
+                self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                continue
+            self._sleep_hotkeys(0.40)
+        return "timeout"
+
+    def _coi_localize_on_fullmap(self, prev_pos=(450, 514), search_radius=135):
+        """Định vị nhân vật trên bản đồ Mặt Nổi Hư Không bằng Binary Land-Mask của Mini-map."""
+        fm_tpl = self.templates.get("coi_fullmap_land")
+        if fm_tpl is None:
+            return None, 0.0
+        mm = self.capture_screen((1208, 35, 1332, 159))
+        if mm is None or mm.size == 0:
+            return None, 0.0
+        fm_land = cv2.cvtColor(fm_tpl, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+        mm_g = cv2.cvtColor(mm, cv2.COLOR_BGR2GRAY)
+        mm_land = (cv2.GaussianBlur(mm_g, (5, 5), 0) > 95).astype(np.float32)
+
+        px0, py0 = prev_pos
+        x1 = max(0, int(px0 - search_radius))
+        y1 = max(0, int(py0 - search_radius))
+        x2 = min(fm_land.shape[1], int(px0 + search_radius))
+        y2 = min(fm_land.shape[0], int(py0 + search_radius))
+        roi = fm_land[y1:y2, x1:x2]
+
+        best_score = -1.0
+        best_pos = prev_pos
+        for sc in (0.68, 0.74, 0.80, 0.84):
+            nh, nw = int(124 * sc), int(124 * sc)
+            if nh >= roi.shape[0] or nw >= roi.shape[1]:
+                continue
+            rm = cv2.resize(mm_land, (nw, nh), interpolation=cv2.INTER_AREA)
+            res = cv2.matchTemplate(roi, rm, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, ml = cv2.minMaxLoc(res)
+            if math.isfinite(mx) and mx > best_score:
+                best_score = float(mx)
+                best_pos = (x1 + ml[0] + nw // 2, y1 + ml[1] + nh // 2)
+        return (best_pos if best_score >= 0.38 else None), best_score
+
+    def _coi_rotate_camera_dx(self, dx_px, use_rel=None):
+        """Kéo nhẹ chuột trái ở vùng trống (860, 260) để xoay góc nhìn camera sang trái/phải."""
+        dx_px = int(dx_px)
+        if abs(dx_px) < 6:
+            return
+        if use_rel is None:
+            use_rel = getattr(self, "cam_use_rel", False)
+        remaining = dx_px
+        while abs(remaining) >= 6:
+            chunk = max(-260, min(260, remaining))
+            remaining -= chunk
+            sx, sy = 860, 260
+            self.force_foreground()
+            pydirectinput.moveTo(sx, sy)
+            time.sleep(0.03)
+            pydirectinput.mouseDown(button="left")
+            time.sleep(0.02)
+            steps = max(4, min(22, abs(chunk) // 12))
+            if use_rel:
+                moved = 0
+                for i in range(1, steps + 1):
+                    target = int(chunk * i / steps)
+                    delta = target - moved
+                    moved = target
+                    if delta != 0:
+                        win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, delta, 0, 0, 0)
+                    time.sleep(0.015)
+            else:
+                for i in range(1, steps + 1):
+                    pydirectinput.moveTo(sx + int(chunk * i / steps), sy)
+                    time.sleep(0.015)
+            pydirectinput.mouseUp(button="left")
+            time.sleep(0.05)
+
+    def calibrate_camera(self):
+        """Đo tự động phương thức kéo chuột, chiều xoay và số pixel/1° (360°) ngay tại Sảnh Chính."""
+        self.log("\n=== [HIỆU CHỈNH CAMERA TỰ ĐỘNG (ĐO 360° TẠI SẢNH)] ===")
+        self.force_foreground()
+        time.sleep(0.4)
+        ref_roi = self.capture_screen((430, 140, 930, 320))
+        if ref_roi is None or ref_roi.size == 0:
+            self.log("[!] Không chụp được màn hình game để hiệu chỉnh.")
+            return False
+        ref_gray = cv2.cvtColor(ref_roi, cv2.COLOR_BGR2GRAY)
+        patch = ref_gray[30:150, 130:370]  # (560..800, 170..290)
+
+        def _match_ref():
+            cur = self.capture_screen((430, 140, 930, 320))
+            if cur is None or cur.size == 0:
+                return 0.0, 130
+            cg = cv2.cvtColor(cur, cv2.COLOR_BGR2GRAY)
+            res = cv2.matchTemplate(cg, patch, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, ml = cv2.minMaxLoc(res)
+            return float(mx), int(ml[0])
+
+        # 1. Kiểm tra phương thức kéo chuột nào làm xoay được camera (abs moveTo vs rel mouse_event)
+        use_rel = False
+        self._coi_rotate_camera_dx(140, use_rel=False)
+        time.sleep(0.15)
+        sc_abs, lx_abs = _match_ref()
+        self.log(f"-> Thử kéo tuyệt đối (+140px): độ khớp nền cũ={sc_abs:.2f}, dịch X={lx_abs - 130:+d}px")
+
+        if sc_abs >= 0.88:
+            self._coi_rotate_camera_dx(140, use_rel=True)
+            time.sleep(0.15)
+            sc_rel, lx_rel = _match_ref()
+            self.log(f"-> Thử kéo tương đối mouse_event (+140px): độ khớp nền cũ={sc_rel:.2f}, dịch X={lx_rel - 130:+d}px")
+            if sc_rel < 0.88:
+                use_rel = True
+                sc_first, lx_first = sc_rel, lx_rel
+                total_px = 140
+            else:
+                self.log("[!] Cả 2 cách kéo chuột đều không làm xoay camera. Hãy kiểm tra lại game đang ở chế độ Mobile chưa.")
+                return False
+        else:
+            sc_first, lx_first = sc_abs, lx_abs
+            total_px = 140
+
+        # 2. Xác định chiều xoay: cảnh dịch sang trái (lx < 130) => kéo + là quay PHẢI (+1)
+        cam_sign = 1 if (lx_first - 130) <= 0 else -1
+        self.log(f"-> Phương thức: {'Tương đối (mouse_event)' if use_rel else 'Tuyệt đối (moveTo)'} | Chiều kéo + = quay {'PHẢI (+1)' if cam_sign == 1 else 'TRÁI (-1)'}")
+
+        # 3. Tiếp tục kéo từng bước +90px cho tới khi quay hết 1 vòng 360° về lại cảnh cũ
+        left_origin = (sc_first < 0.55)
+        best_return_px = None
+        best_return_sc = 0.0
+        for step_idx in range(1, 45):
+            self.check_hotkeys()
+            self._coi_rotate_camera_dx(90, use_rel=use_rel)
+            total_px += 90
+            time.sleep(0.10)
+            sc_now, _ = _match_ref()
+            if not left_origin and sc_now < 0.55:
+                left_origin = True
+                self.log(f"-> Đã rời góc gốc tại {total_px}px (score={sc_now:.2f}), tiếp tục xoay đủ 360°...")
+            elif left_origin and sc_now >= 0.72:
+                if sc_now > best_return_sc:
+                    best_return_sc = sc_now
+                    best_return_px = total_px
+                # Kiểm tra thêm 1 bước xem có đỉnh cao hơn không
+                self._coi_rotate_camera_dx(45, use_rel=use_rel)
+                total_px += 45
+                time.sleep(0.10)
+                sc_next, _ = _match_ref()
+                if sc_next > best_return_sc:
+                    best_return_sc = sc_next
+                    best_return_px = total_px
+                break
+
+        if best_return_px is None:
+            self.log(f"[!] Đã kéo tới {total_px}px nhưng chưa nhận ra điểm quay về 360° (thử đứng ở góc sảnh có cảnh rõ hơn).")
+            return False
+
+        px_per_deg = round(best_return_px / 360.0, 3)
+        self.cam_px_per_deg = px_per_deg
+        self.cam_sign = cam_sign
+        self.cam_use_rel = use_rel
+        self.log(f"[OK] HOÀN TẤT HIỆU CHỈNH: 1 vòng 360° = {best_return_px}px (khớp {best_return_sc:.2f}) => {px_per_deg:.3f} px/độ | sign={cam_sign} | rel={use_rel}")
+        return True
+
+    def _coi_aim_towards(self, cur_pos, target_pos, boss1_pos=(555, 168), wp_label="WP"):
+        """Dùng la bàn V (quay thẳng về Bãi Quái 2 / mục tiêu nhiệm vụ) rồi xoay chuột đúng góc tới `target_pos`."""
+        self.press_key("v", hold=0.08, delay=0.35)
+        ang_v = math.atan2(boss1_pos[1] - cur_pos[1], boss1_pos[0] - cur_pos[0])
+        ang_t = math.atan2(target_pos[1] - cur_pos[1], target_pos[0] - cur_pos[0])
+        diff_rad = ((ang_t - ang_v + math.pi) % (2 * math.pi)) - math.pi
+        diff_deg = math.degrees(diff_rad)
+        px_per_deg = getattr(self, "cam_px_per_deg", 4.389)
+        cam_sign = getattr(self, "cam_sign", -1)
+        drag_px = diff_deg * px_per_deg * cam_sign
+        self.log(f"-> [La Bàn V -> {wp_label}] pos={cur_pos} -> {target_pos} | góc={diff_deg:+.1f}° | kéo={drag_px:+.0f}px")
+        self._coi_rotate_camera_dx(drag_px)
+
+    def _coi_navigate_waypoints(self, waypoints, start_pos, max_seconds=32.0):
+        """Tự lái bám từng Waypoint bằng La Bàn V + định vị Mini-map chống nhảy (radius=32px)."""
+        cur_pos = start_pos
+        t0 = time.time()
+
+        for idx, wp in enumerate(waypoints):
+            if time.time() - t0 >= max_seconds:
+                break
+            self.check_hotkeys()
+            self._coi_aim_towards(cur_pos, wp, boss1_pos=(555, 168), wp_label=f"WP{idx+1}")
+
+            seg_t0 = time.time()
+            last_loc_ts = seg_t0
+            last_move_ts = seg_t0
+            prev_pos = cur_pos
+            stuck_hits = 0
+
+            pydirectinput.keyDown("w")
+            try:
+                while time.time() - t0 < max_seconds and time.time() - seg_t0 < 10.0:
+                    self.check_hotkeys()
+                    now = time.time()
+                    if now - last_loc_ts < 0.40:
+                        time.sleep(0.05)
+                        continue
+                    last_loc_ts = now
+
+                    if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                        pydirectinput.keyUp("w")
+                        self.press_key("p", hold=0.06, delay=0.25)
+                        pydirectinput.keyDown("w")
+                        continue
+
+                    rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
+                    if rev_open:
+                        pydirectinput.keyUp("w")
+                        self.log(f"-> [HỒI SINH CÕI] score={r_sc:.2f} -> Bấm Hồi Sinh Tại Chỗ!")
+                        self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                        pydirectinput.keyDown("w")
+                        last_move_ts = time.time()
+                        continue
+
+                    pos, score = self._coi_localize_on_fullmap(cur_pos, search_radius=32)
+                    if pos is not None and score >= 0.45:
+                        step_d = math.hypot(pos[0] - prev_pos[0], pos[1] - prev_pos[1])
+                        cur_pos = pos
+                        dist_wp = math.hypot(wp[0] - cur_pos[0], wp[1] - cur_pos[1])
+                        if dist_wp <= 28.0:
+                            self.log(f"-> [MapNav] Đạt WP{idx+1} {wp} (pos={cur_pos}, score={score:.2f})!")
+                            break
+                        if step_d >= 3.5:
+                            prev_pos = cur_pos
+                            last_move_ts = now
+                        elif (now - last_move_ts) >= 1.5 and stuck_hits < 2:
+                            stuck_hits += 1
+                            self.log(f"-> [MapNav Kẹt #{stuck_hits}] pos={cur_pos} -> Space + lách nhẹ!")
+                            pydirectinput.keyUp("w")
+                            self.press_key("space", hold=0.12, delay=0.12)
+                            l_key = "a" if stuck_hits % 2 == 1 else "d"
+                            pydirectinput.keyDown(l_key)
+                            time.sleep(0.28)
+                            pydirectinput.keyUp(l_key)
+                            pydirectinput.keyDown("w")
+                            last_move_ts = time.time()
+            finally:
+                pydirectinput.keyUp("w")
+                time.sleep(0.05)
+        return cur_pos
+
+    def run_coi_smart_vision_test(self):
+        """Lộ trình Cõi Mắt Thần mới (Định vị Mini-map lên Bản Đồ Lớn + Tự Lái Waypoint)."""
+        self.log("\n=== [TEST CÕI MẮT THẦN (ĐỊNH VỊ BẢN ĐỒ 2D + WAYPOINT)] ===")
+        if not self._matchmake_stage_with_reset("Cõi Mắt Thần", self.open_coi_hu_khong_team, match_btn="btn_ghep_cap_nhanh_khe"):
+            return False
+        if not self.wait_for_dungeon_entered(stage_label="Cõi Mắt Thần", min_wait=2.0, timeout=40.0, post_buffer=0.8):
+            self.log("-> [Hủy lượt] Chưa vào được ải Cõi -> Thoát phòng chờ an toàn!")
+            self._exit_match_lobby_safely()
+            return False
+
+        # Giai đoạn đầu (Đầu ải -> Jalm): GIỮ NGUYÊN 100% LỘ TRÌNH CŨ (rất ổn định)
+        self.log("-> [Chặng 1/4 - Lộ Trình Cũ] Bật ván 3s -> Bay 4s -> Ngắt ván -> Đợi 5s -> Bay thẳng 7s tới Jalm...")
+        self.activate_hoverboard(hold_seconds=3.0)
+        self.fly_forward_hoverboard(seconds=4.0)
+        self.press_key('shift', hold=0.1, delay=0.3)
+        self._coi_smart_wait(5.0, label="Dọn quái bậc đầu")
+        self.fly_straight_high_to_jalm(seconds=7.0)
+        self.press_key("shift", hold=0.10, delay=0.25)
+
+        pos_now, sc = self._coi_localize_on_fullmap((710, 340), search_radius=120)
+        cur_pos = pos_now if pos_now is not None else (710, 340)
+        self.log(f"-> [MapNav] Tại Jalm định vị được {cur_pos} (score={sc:.2f})")
+
+        # Từ Jalm trở đi: La bàn V + Mini-map bám Cầu thang (645, 245) -> Bãi Quái 2 (555, 168)
+        self.log("-> [Chặng 2/4 - Kiểu Mới] La bàn V + Mini-map: Jalm -> Cầu thang -> Bãi Quái 2...")
+        cur_pos = self._coi_navigate_waypoints([(645, 245), (555, 168)], start_pos=cur_pos, max_seconds=25.0)
+        self._coi_smart_wait(8.5, label="Dọn Bãi Quái 2")
+
+        # Chặng 3: Bấm V căn hướng -> Bật ván bay qua 2 đá lơ lửng 2 vào Boss 1
+        self.log("-> [Chặng 3/4] Căn hướng V -> Giữ Shift bật ván -> W+Space bay qua 2 đá lơ lửng vào Boss 1...")
+        self.press_key("v", hold=0.08, delay=0.40)
+        self.activate_hoverboard(hold_seconds=2.5)
+        res = self._coi_smart_move(("w", "space"), 5.5, check_stuck=False, stop_on_cutscene=True, stop_on_quest="coi_quest_sau_trong")
+        self.press_key("shift", hold=0.10, delay=0.25)
+
+        # Chặng 4: Đợi Boss 1 xong (Mắt Thần xác nhận Sâu Trong Hư Không)
+        if res != "quest":
+            self.log("-> [Chặng 4/4] Tại Boss 1: Chờ Mắt Thần xác nhận [Sâu Trong Hư Không]...")
+            self._coi_smart_wait(22.0, stop_on_quest="coi_quest_sau_trong", stop_on_cutscene=True, label="Đợi Boss 1 xong")
+
+        # Sang Boss 2: Bay qua cổng xoáy xanh -> Trời Sập Hùng Mạnh -> Boss 2
+        self.log("-> [Sang Boss 2] Giữ Shift bật ván -> Bay qua cổng xoáy xanh sang Boss 2 [Trời Sập Hùng Mạnh]...")
+        self.press_key("v", hold=0.08, delay=0.35)
+        self.activate_hoverboard(hold_seconds=2.5)
+        res2 = self._coi_smart_move(("w",), 8.0, check_stuck=False, stop_on_quest="coi_quest_troi_sap", stop_on_cutscene=True)
+        if res2 == "quest":
+            self._coi_smart_move(("w", "d"), 0.8, check_stuck=False, stop_on_cutscene=True)
+            self._coi_smart_move(("w",), 4.0, check_stuck=False, stop_on_cutscene=True)
+        self.press_key("shift", hold=0.10, delay=0.25)
+
+        return self.finish_coi_hu_khong_boss2_and_exit(wait_boss2_seconds=300.0, use_victory_detect=True)
+
     def move_from_boss1_to_boss2(
         self,
         sprint_seconds=20.0,
@@ -2270,6 +2831,20 @@ class SeriaEngineV2:
         self.check_hotkeys()
         self.force_foreground()
 
+        last_p_chk = 0.0
+
+        def _check_boss2_p():
+            nonlocal last_p_chk
+            now_s = time.time()
+            if now_s - last_p_chk >= 0.40:
+                last_p_chk = now_s
+                if self.is_cutscene_skip_open(threshold=0.65)[0]:
+                    self.release_movement_keys()
+                    self.log("-> [Mắt Thần Cutscene Boss 2] Thấy [P Bỏ qua] -> Bấm P & chuyển thẳng sang Bước 16!")
+                    self.press_key('p', hold=0.06, delay=0.25)
+                    return True
+            return False
+
         # 1. Giữ W + Shift 20s chạy nhanh thẳng
         self.log(f"-> [Sau Boss 1] Giữ [W + Shift] chạy nhanh thẳng ({sprint_seconds:.1f}s)...")
         pydirectinput.keyDown("w")
@@ -2278,6 +2853,8 @@ class SeriaEngineV2:
             t0 = time.time()
             while time.time() - t0 < sprint_seconds:
                 self.check_hotkeys()
+                if (time.time() - t0) >= 6.0 and _check_boss2_p():
+                    return True
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
@@ -2288,13 +2865,22 @@ class SeriaEngineV2:
         t_w3 = time.time()
         while time.time() - t_w3 < wait_before_turn_seconds:
             self.check_hotkeys()
+            if _check_boss2_p():
+                return True
             time.sleep(0.2)
 
         # 3. Sử dụng phím D khoảng 1.5s để bẻ lái sang phải
         self.log(f"-> Sử dụng phím [D] ({turn_d_seconds:.1f}s) bẻ lái sang phải...")
         pydirectinput.keyDown("d")
-        time.sleep(turn_d_seconds)
-        pydirectinput.keyUp("d")
+        try:
+            t_d = time.time()
+            while time.time() - t_d < turn_d_seconds:
+                self.check_hotkeys()
+                if _check_boss2_p():
+                    return True
+                time.sleep(0.05)
+        finally:
+            pydirectinput.keyUp("d")
         time.sleep(0.1)
 
         # 4. Tiếp tục đi thẳng bằng W + Shift chạy nhanh thêm 5s
@@ -2305,6 +2891,8 @@ class SeriaEngineV2:
             t1 = time.time()
             while time.time() - t1 < sprint_extra_seconds:
                 self.check_hotkeys()
+                if _check_boss2_p():
+                    return True
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
@@ -2315,6 +2903,8 @@ class SeriaEngineV2:
         t_wait_12 = time.time()
         while time.time() - t_wait_12 < 1.0:
             self.check_hotkeys()
+            if _check_boss2_p():
+                return True
             time.sleep(0.05)
         self.press_key('shift', hold=0.1, delay=0.3)
 
@@ -2328,8 +2918,9 @@ class SeriaEngineV2:
                 tapped_shift_13 = True
                 self.log("-> [Bước 13 - Giây 5.0] Bấm nhẹ [Shift] 1 lần...")
                 self.press_key('shift', hold=0.1, delay=0.15)
-            self.press_key('p', hold=0.05, delay=0.1)
-            time.sleep(0.9)
+            if _check_boss2_p():
+                return True
+            time.sleep(0.25)
 
         # 6. Bắt đầu đi bộ thẳng vào giữa (giữ W ~2.0s)
         self.log(f"-> Bắt đầu đi bộ thẳng [W] vào giữa ({walk_to_center_seconds:.1f}s)...")
@@ -2338,6 +2929,8 @@ class SeriaEngineV2:
             t_walk = time.time()
             while time.time() - t_walk < walk_to_center_seconds:
                 self.check_hotkeys()
+                if _check_boss2_p():
+                    return True
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
@@ -2348,8 +2941,9 @@ class SeriaEngineV2:
         t_end = time.time()
         while time.time() - t_end < wait_final_seconds:
             self.check_hotkeys()
-            self.press_key('p', hold=0.05, delay=0.1)
-            time.sleep(0.9)
+            if _check_boss2_p():
+                return True
+            time.sleep(0.25)
 
         # 8. Bước 15: Sau khi đi bộ bằng W và đợi 10s -> Tiếp tục đi thẳng bằng W thêm 1.5s nữa
         self.log(f"-> [Bước 15] Tiếp tục đi thẳng [W] thêm {walk_final_seconds:.1f}s nữa...")
@@ -2358,6 +2952,8 @@ class SeriaEngineV2:
             t_wfinal = time.time()
             while time.time() - t_wfinal < walk_final_seconds:
                 self.check_hotkeys()
+                if _check_boss2_p():
+                    return True
                 time.sleep(0.05)
         finally:
             self.release_movement_keys()
@@ -2392,7 +2988,7 @@ class SeriaEngineV2:
                 best = float(mx)
         return (best >= threshold), best
 
-    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=40.0, use_victory_detect=False):
+    def finish_coi_hu_khong_boss2_and_exit(self, wait_boss2_seconds=40.0, use_victory_detect=False, simple_w_3s=False):
         """
         Quy trình kết thúc sau bước 15:
         1. Di chuyển liên tục bằng W, A, D (20s đầu kèm tap Tab liên tục, tại giây 20 đi thẳng W 1.0s, bấm P định kỳ).
@@ -2439,6 +3035,15 @@ class SeriaEngineV2:
                         self.log("-> [OK] Phát hiện phó bản Cõi đã tự đóng về Sảnh Chính!")
                         victory_seen = True
                         break
+
+                if simple_w_3s:
+                    if (time.time() - last_p_time) >= 3.0:
+                        last_p_time = time.time()
+                        pydirectinput.keyDown("w")
+                        time.sleep(0.45)
+                        pydirectinput.keyUp("w")
+                    time.sleep(0.15)
+                    continue
 
                 # Tại giây 20.0: đi thẳng bằng W khoảng 1.0s
                 if elapsed >= walk_trigger_at and not walk_last_20_done:
@@ -4222,7 +4827,10 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.4 (Mới nhất)\n"
+            "★ Bản v1.2.5 (Mới nhất)\n"
+            "• Cõi Hư Không: Thêm Mắt Thần bắt [P Bỏ qua] ở Boss 1 & Boss 2 → bấm P và nhảy thẳng sang bước đánh Boss, bỏ qua thao tác chờ thừa.\n"
+            "• Nâng cấp nhận diện [HỒI SINH TẠI CHỖ] bằng Grayscale + White-Mask (fix lỗi trượt hồi sinh).\n\n"
+            "★ Bản v1.2.4\n"
             "• Tự đóng Popup che Sảnh ngay khi vừa thoát ải / đổi nhân vật.\n"
             "• Nâng vòng quét vào ải lên 40s chống mất lượt / chạy double lượt khi bấm Chuẩn Bị sớm.\n"
             "• Chống bấm hụt nút CHUẨN BỊ & sửa lỗi ESC lần 2 bật Menu Sảnh khi hủy ghép trận.\n"
@@ -4293,6 +4901,9 @@ class AutoSeriaV2App:
             "run_mode": self.run_mode_var.get(),
             "filter_bots_cp_nt": self.filter_bots_cp_nt_var.get(),
             "speed_mode": self.speed_mode_var.get(),
+            "cam_px_per_deg": getattr(self.engine, "cam_px_per_deg", 2.1),
+            "cam_sign": getattr(self.engine, "cam_sign", 1),
+            "cam_use_rel": getattr(self.engine, "cam_use_rel", False),
             "slots": {},
             "box_key_slots": {},
             "daily_opts": {k: v.get() for k, v in self.daily_opts.items()},
@@ -4347,6 +4958,9 @@ class AutoSeriaV2App:
             saved_speed = data.get("speed_mode", "⚖ Chuẩn (1.0x)")
             self.speed_mode_var.set(saved_speed)
             self.engine.set_speed_mode(saved_speed)
+            self.engine.cam_px_per_deg = float(data.get("cam_px_per_deg", 2.1))
+            self.engine.cam_sign = int(data.get("cam_sign", 1))
+            self.engine.cam_use_rel = bool(data.get("cam_use_rel", False))
             slots = data.get("slots", {})
             for s_str, cfg in slots.items():
                 try:
@@ -4703,9 +5317,25 @@ class AutoSeriaV2App:
 
     def run_test_chk(self):
         self._run_in_worker(
-            lambda: self.engine.run_coi_hu_khong_once(use_victory_detect=True),
+            lambda: self.engine.run_coi_hu_khong_once(use_victory_detect=True, use_new_jalm_route=False),
             "Test Đi 1 Khe Nứt (Nhận Diện Chiến Thắng)"
         )
+
+    def run_test_coi_smart(self):
+        def _run_smart():
+            self.engine.blackbox_start("TestCoiMatThan")
+            try:
+                self.engine.run_coi_smart_vision_test()
+            finally:
+                self.engine.blackbox_stop()
+        self._run_in_worker(_run_smart, "Test Cõi Mắt Thần (Lộ Trình Mới)")
+
+    def run_calibrate_camera(self):
+        def _cal():
+            if self.engine.calibrate_camera():
+                self.save_config()
+                self.append_log("-> Đã lưu thông số Camera vào seria_v2_config.json!")
+        self._run_in_worker(_cal, "Hiệu Chỉnh Camera (Đo 360° tại Sảnh)")
 
     def run_test_cp(self):
         self._run_in_worker(
