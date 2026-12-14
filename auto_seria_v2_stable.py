@@ -99,6 +99,11 @@ COORDS = {
     "btn_nhan_doi_qua_nguc": (761, 740),   # Nút Nhận Đôi Quà Ngục Tối
     "btn_khieu_chien_nhom": (963, 739),    # Nút Khiêu Chiến Nhóm Ngục Tối
 
+    # --- Cày Clone Vàng (Thánh Đường Băng -> Đại Tế Ác Hóa) ---
+    "thanh_duong_bang": (142, 547),        # Thẻ Thánh Đường Băng trong Thám Hiểm
+    "dai_te_ac_hoa": (405, 479),           # Thẻ Đại Tế Ác Hóa
+    "khieu_chien_nhom_dai_te": (799, 581), # Nút Khiêu Chiến Nhóm Đại Tế Ác Hóa
+
     # --- Cõi Hư Không (Khe Nứt) ---
     "tab_coi_hu_khong": (147, 364),        # Tab Cõi Hư Không bên trái
     "card_khe_nut": (802, 299),            # Thẻ Khe Nứt
@@ -1718,6 +1723,14 @@ class SeriaEngineV2:
         self.click_coord("btn_nhan_doi_qua_nguc", delay=0.9, move_wait=0.24)
         self.click_coord("btn_khieu_chien_nhom", delay=1.3, move_wait=0.25)
 
+    def _open_dai_te_ac_hoa_team(self):
+        if not self._open_battle_menu_via_tab():
+            return
+        self.click_coord("tab_tham_hiem", delay=1.1, move_wait=0.24)
+        self.click_coord("thanh_duong_bang", delay=1.0, move_wait=0.24)
+        self.click_coord("dai_te_ac_hoa", delay=1.0, move_wait=0.24)
+        self.click_coord("khieu_chien_nhom_dai_te", delay=1.3, move_wait=0.25)
+
     def open_coi_hu_khong_team(self):
         """Mở sảnh lập đội Cõi Hư Không (Khe Nứt)."""
         self.log("-> Bấm nhẹ phím [Shift] 1 lần trước khi mở menu chọn ải Cõi Hư Không...")
@@ -3313,6 +3326,147 @@ class SeriaEngineV2:
         return True
 
     # --------------------------------------------------------------------------
+    # CÀY CLONE VÀNG: THÁNH ĐƯỜNG BĂNG -> ĐẠI TẾ ÁC HÓA (MẮT THẦN CỘT LỬA + THỦY TINH)
+    # --------------------------------------------------------------------------
+    def is_cam_ung_f_open(self, threshold=0.68):
+        """Nhận diện nút [Cảm Ứng / F] tại cột lửa giải băng."""
+        return self._match_white_mask_template("btn_cam_ung_f", (760, 420, 970, 620), threshold=threshold)
+
+    def is_crystal_pillar_open(self, threshold=0.68):
+        """Nhận diện menu Cột Thủy Tinh (Khiêu chiến lại / Tiếp tục / Thoát Phó Bản)."""
+        return self._match_white_mask_template("thuy_tinh_thoat_pho_ban", (790, 420, 1100, 570), threshold=threshold)
+
+    def _sprint_until_cam_ung_f(self, max_seconds=3.5, label="Chạy tới cột lửa", steer_at=None):
+        """Giữ W + nhấp nhẹ Shift chạy nhanh tới cột lửa; dừng ngay nếu Mắt Thần thấy [Cảm Ứng F]."""
+        self.check_hotkeys()
+        self.force_foreground()
+        self.log(f"-> [{label}] Giữ [W] + nhấp nhẹ [Shift] (tối đa {max_seconds:.1f}s, tự dừng khi thấy [Cảm Ứng F])...")
+        pydirectinput.keyDown("w")
+        time.sleep(0.12)
+        pydirectinput.keyDown("shift")
+        time.sleep(0.10)
+        pydirectinput.keyUp("shift")
+        t0 = time.time()
+        last_scan = 0.0
+        steered = False
+        try:
+            while time.time() - t0 < max_seconds:
+                self.check_hotkeys()
+                now = time.time()
+                elapsed = now - t0
+                if steer_at and not steered and elapsed >= steer_at[0]:
+                    steered = True
+                    _, s_key, s_dur = steer_at
+                    pydirectinput.keyDown(s_key)
+                    time.sleep(s_dur)
+                    pydirectinput.keyUp(s_key)
+                if now - last_scan >= 0.28:
+                    last_scan = now
+                    ok_f, sc_f = self.is_cam_ung_f_open(threshold=0.68)
+                    if ok_f:
+                        self.log(f"-> [Mắt Thần Cột Lửa] Phát hiện [Cảm Ứng F] (score={sc_f:.2f}) sau {elapsed:.1f}s -> Dừng chạy!")
+                        break
+                time.sleep(0.05)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.12)
+
+    def run_cay_clone_vang_once(self):
+        """Quy trình 1 lượt Đại Tế Ác Hóa (Thánh Đường Băng - Cày Clone Vàng)."""
+        self.log("\n=== [CÀY CLONE VÀNG: ĐẠI TẾ ÁC HÓA (THÁNH ĐƯỜNG BĂNG)] ===")
+        if not self._matchmake_stage_with_reset(
+            "Đại Tế Ác Hóa",
+            self._open_dai_te_ac_hoa_team,
+            match_btn="btn_ghep_cap_nhanh",
+            require_4_bots=getattr(self, "filter_bots_cp_nt", False),
+        ):
+            return False
+
+        if not self.wait_for_dungeon_entered(stage_label="Đại Tế Ác Hóa", min_wait=1.5, timeout=40.0, post_buffer=0.5):
+            self.log("-> [Hủy lượt] Chưa vào được ải Đại Tế Ác Hóa -> Thoát phòng chờ an toàn!")
+            self._exit_match_lobby_safely()
+            return False
+
+        # Bãi 1: Đi thẳng + nhấp Shift -> Bấm F cột lửa giải băng -> Đợi dọn quái 7s
+        self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 1 - Cột lửa 1")
+        self.log("-> Bấm [F] kích hoạt cột lửa giải băng (Bãi 1)...")
+        self.press_key("f", hold=0.12, delay=0.20)
+        self.press_key("f", hold=0.12, delay=0.25)
+        self.log("-> Đợi dọn bãi quái 1 (7.0s)...")
+        self._sleep_hotkeys(7.0)
+
+        # Bãi 2: Nhấp nhẹ Shift -> Bấm V căn cam -> Đợi 1s -> Đi thẳng + nhấp Shift -> Bấm F cột lửa giải băng -> Đợi 8s
+        self.log("-> Nhấp nhẹ [Shift] trước khi bấm [V] căn góc cam tới Bãi 2...")
+        self.press_key("shift", hold=0.10, delay=0.25)
+        self.log("-> Bấm [V] căn góc cam tới Bãi 2 (đợi 1.0s)...")
+        self.press_key("v", hold=0.15, delay=1.0)
+        self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 2 - Cột lửa 2", steer_at=(2.0, "a", 0.25))
+        self.log("-> Bấm [F] kích hoạt cột lửa giải băng (Bãi 2)...")
+        self.press_key("f", hold=0.12, delay=0.20)
+        self.press_key("f", hold=0.12, delay=0.25)
+        self.log("-> Đợi dọn bãi quái 2 (8.0s)...")
+        self._sleep_hotkeys(8.0)
+
+        # Boss cuối: Bấm V căn cam -> Đợi 1s -> Đi thẳng 10s + nhấp Shift -> Chờ Bảng Thưởng hoặc Cột Thủy Tinh
+        self.log("-> Bấm [V] căn góc cam tới Boss cuối (đợi 1.0s)...")
+        self.press_key("v", hold=0.15, delay=1.0)
+        self.log("-> Đi thẳng [W] 10.0s + nhấp nhẹ [Shift] tới Boss cuối...")
+        pydirectinput.keyDown("w")
+        time.sleep(0.12)
+        pydirectinput.keyDown("shift")
+        time.sleep(0.10)
+        pydirectinput.keyUp("shift")
+        try:
+            self._sleep_hotkeys(9.8)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.15)
+
+        # Không đợi cứng 7s: Quét Bảng Thưởng hoặc Cột Thủy Tinh (tối đa 300s, tự Hồi Sinh nếu chết)
+        self.log("-> [Boss Đại Tế] Chờ hiện Bảng Thưởng hoặc Cột Thủy Tinh (tự Hồi Sinh nếu chết, tối đa 300s)...")
+        t_wait = time.time()
+        crystal_seen = False
+        already_in_lobby = False
+        while time.time() - t_wait < 300.0:
+            self.check_hotkeys()
+            found_rew, sc_rew, matched_rew = self.is_dungeon_reward_open(threshold=0.72)
+            if found_rew:
+                self.log(f"-> [OK] Phát hiện Bảng Thưởng Đại Tế Ác Hóa ({matched_rew}, score={sc_rew:.2f}) -> Bấm tắt (1095, 735)!")
+                self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt bảng thưởng")
+                if self.is_dungeon_reward_open(threshold=0.72)[0]:
+                    self.click(1095, 735, delay=0.6, move_wait=0.20, label="Tắt hẳn bảng thưởng")
+                break
+
+            ok_crys, sc_crys = self.is_crystal_pillar_open(threshold=0.68)
+            if ok_crys:
+                self.log(f"-> [Mắt Thần Cột Thủy Tinh] Phát hiện Cột Thủy Tinh (score={sc_crys:.2f}) -> Bấm [C] Thoát Phó Bản!")
+                crystal_seen = True
+                break
+
+            rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
+            if rev_open:
+                self.log(f"-> [HỒI SINH] Bị Boss đánh bại (score={r_sc:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
+                self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                continue
+
+            if (time.time() - t_wait) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+                self.log("-> [OK] Đã tự về Sảnh Chính!")
+                already_in_lobby = True
+                break
+
+            self._sleep_hotkeys(0.40)
+
+        if already_in_lobby:
+            return True
+        if crystal_seen:
+            self.press_key("c", hold=0.12, delay=0.8)
+            self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+            return True
+
+        self.reload_current_char_to_lobby(use_smart_vision=True)
+        return True
+
+    # --------------------------------------------------------------------------
     # TÍNH NĂNG VẬT PHẨM: MUA 2 HỘP TINH THỂ, DÙNG VÉ SẠP, VÉ MẬT, CHÌA RAID
     # --------------------------------------------------------------------------
     def open_bag_consumables(self):
@@ -4323,7 +4477,9 @@ class AutoSeriaV2App:
             "open_keys": tk.BooleanVar(value=True),
             "gui_ban_vang": tk.BooleanVar(value=False),
             "mua_giay_phep": tk.BooleanVar(value=False),
+            "cay_clone_vang": tk.BooleanVar(value=False),
         }
+        self.cay_clone_vang_times_var = tk.IntVar(value=1)
 
         self.test_slot_var = tk.IntVar(value=2)
 
@@ -4521,7 +4677,7 @@ class AutoSeriaV2App:
         ttk.Label(test_row1, text="Slot test:", font=("Segoe UI", 8, "bold")).pack(side="left", padx=3)
         ttk.Spinbox(test_row1, from_=1, to=12, textvariable=self.test_slot_var, width=4).pack(side="left", padx=3)
         ttk.Button(test_row1, text="▶ Đổi NV (Thay Thế)", command=lambda: self.run_test_switch(is_direct=False)).pack(side="left", padx=4, fill="x", expand=True)
-        ttk.Button(test_row1, text="🏪 Test Thương Hội", command=self.run_test_thuong_hoi).pack(side="left", padx=4, fill="x", expand=True)
+        ttk.Button(test_row1, text="💰 Cày Clone Vàng", command=self.run_test_cay_clone_vang).pack(side="left", padx=4, fill="x", expand=True)
 
         test_row2 = ttk.Frame(test_frame)
         test_row2.pack(fill="x", padx=5, pady=3)
@@ -4585,6 +4741,12 @@ class AutoSeriaV2App:
         ttk.Checkbutton(daily_card, text="9. Mở Hộp Đổi 8 Chìa Khóa Raid (Túi Đồ -> Mở nhiều -> Đổi chìa)", variable=self.daily_opts["open_keys"]).pack(anchor="w", padx=14, pady=6)
         ttk.Checkbutton(daily_card, text="10. Gửi Bán Vàng (Rút Vàng Thường Kho -> Menu -> Gửi Bán x8)", variable=self.daily_opts["gui_ban_vang"]).pack(anchor="w", padx=14, pady=6)
         ttk.Checkbutton(daily_card, text="11. Mua Giấy Phép (Săn Bắt x35 & Truy Lùng x28 - Cửa Hàng Hạm Đội)", variable=self.daily_opts["mua_giay_phep"]).pack(anchor="w", padx=14, pady=6)
+
+        row_gold = ttk.Frame(daily_card)
+        row_gold.pack(fill="x", padx=14, pady=6)
+        ttk.Checkbutton(row_gold, text="12. Cày Clone Vàng (Thánh Đường Băng -> Đại Tế Ác Hóa)", variable=self.daily_opts["cay_clone_vang"]).pack(side="left")
+        ttk.Label(row_gold, text="   Số lần chạy:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(10, 4))
+        ttk.Spinbox(row_gold, from_=1, to=20, textvariable=self.cay_clone_vang_times_var, width=4).pack(side="left")
 
         tk.Label(
             daily_card,
@@ -4827,7 +4989,11 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.5 (Mới nhất)\n"
+            "★ Bản v1.2.6 (Mới nhất)\n"
+            "• Thêm chế độ Cày Clone Vàng (Thánh Đường Băng → Đại Tế Ác Hóa) với nút test 💰 Cày Clone Vàng.\n"
+            "• Tích hợp mục 12. Cày Clone Vàng vào Tab Tùy Chọn Daily (kèm ô nhập Số lần chạy) & Full Auto.\n"
+            "• Thêm Mắt Thần nhận diện [F] Cảm Ứng cột lửa giải băng & Cột Thủy Tinh (thoát phó bản) + tự Hồi Sinh.\n\n"
+            "★ Bản v1.2.5\n"
             "• Cõi Hư Không: Thêm Mắt Thần bắt [P Bỏ qua] ở Boss 1 & Boss 2 → bấm P và nhảy thẳng sang bước đánh Boss, bỏ qua thao tác chờ thừa.\n"
             "• Nâng cấp nhận diện [HỒI SINH TẠI CHỖ] bằng Grayscale + White-Mask (fix lỗi trượt hồi sinh).\n\n"
             "★ Bản v1.2.4\n"
@@ -4904,6 +5070,7 @@ class AutoSeriaV2App:
             "cam_px_per_deg": getattr(self.engine, "cam_px_per_deg", 2.1),
             "cam_sign": getattr(self.engine, "cam_sign", 1),
             "cam_use_rel": getattr(self.engine, "cam_use_rel", False),
+            "cay_clone_vang_times": self._safe_int(self.cay_clone_vang_times_var, 1),
             "slots": {},
             "box_key_slots": {},
             "daily_opts": {k: v.get() for k, v in self.daily_opts.items()},
@@ -4961,6 +5128,7 @@ class AutoSeriaV2App:
             self.engine.cam_px_per_deg = float(data.get("cam_px_per_deg", 2.1))
             self.engine.cam_sign = int(data.get("cam_sign", 1))
             self.engine.cam_use_rel = bool(data.get("cam_use_rel", False))
+            self.cay_clone_vang_times_var.set(data.get("cay_clone_vang_times", 1))
             slots = data.get("slots", {})
             for s_str, cfg in slots.items():
                 try:
@@ -5252,6 +5420,15 @@ class AutoSeriaV2App:
             "Test Di Chuyển Đến Thương Hội & Mở Sạp"
         )
 
+    def run_test_cay_clone_vang(self):
+        def _run_gold():
+            self.engine.blackbox_start("CayCloneVang")
+            try:
+                self.engine.run_cay_clone_vang_once()
+            finally:
+                self.engine.blackbox_stop()
+        self._run_in_worker(_run_gold, "Cày Clone Vàng (Đại Tế Ác Hóa)")
+
     def run_test_relogin(self):
         self._run_in_worker(self.engine.exit_dungeon_to_lobby, "Thoát Ải Về Sảnh (Giữ Đúng NV Hiện Tại)")
 
@@ -5368,6 +5545,10 @@ class AutoSeriaV2App:
                 self.engine.run_daily_gui_ban_vang(sell_times=8)
             if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get():
                 self.engine.run_daily_mua_giay_phep(cp_qty=35, nt_qty=28)
+            if self.daily_opts.get("cay_clone_vang", None) and self.daily_opts["cay_clone_vang"].get():
+                g_times = max(1, self._safe_int(self.cay_clone_vang_times_var, 1))
+                s_num = self._safe_int(self.test_slot_var, 1)
+                self._run_stage_turns(f"Slot {s_num}", "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once)
         self._run_in_worker(_do_daily, "Test Daily")
 
     def _run_stage_turns(self, slot_label, stage_label, total_turns, run_once_fn):
@@ -5471,6 +5652,10 @@ class AutoSeriaV2App:
                     self.append_log(f"-> {slot_label}: [Daily] Đã mua Giấy Phép trước khi đi ải (Bỏ qua không mua lại).")
                 else:
                     self._maybe_buy_permits_once(slot_label, slot_num, bought_permit_slots, reason="Daily")
+            if self.daily_opts.get("cay_clone_vang", None) and self.daily_opts["cay_clone_vang"].get():
+                if self.engine.is_running:
+                    g_times = max(1, self._safe_int(self.cay_clone_vang_times_var, 1))
+                    self._run_stage_turns(slot_label, "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once)
 
     def _execute_character_plan(self, slot_label, cfg, slot_num=None):
         """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Cõi Hư Không, Daily (dùng cho Chạy NV Hiện Tại)."""

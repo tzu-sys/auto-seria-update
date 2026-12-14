@@ -1,7 +1,7 @@
 {
-  "version": "1.2.5",
+  "version": "1.2.6",
   "updated_at": "2026-12-14",
-  "changelog": "Cõi Hư Không: Thêm Mắt Thần bắt [P Bỏ qua] ở Boss 1 & Boss 2 nhảy thẳng sang bước đánh Boss; nâng cấp nhận diện Hồi Sinh Tại Chỗ (Grayscale + White-Mask).",
+  "changelog": "Thêm chế độ Cày Clone Vàng (Thánh Đường Băng -> Đại Tế Ác Hóa): tích hợp nút test riêng + mục 12 trong Tab Daily (có ô nhập số lần chạy), Mắt Thần bắt [F] Cảm Ứng cột lửa giải băng & Cột Thủy Tinh thoát ải.",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"
