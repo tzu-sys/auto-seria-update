@@ -1,7 +1,7 @@
 {
-  "version": "1.2.6",
-  "updated_at": "2026-12-14",
-  "changelog": "Thêm chế độ Cày Clone Vàng (Thánh Đường Băng -> Đại Tế Ác Hóa): tích hợp nút test riêng + mục 12 trong Tab Daily (có ô nhập số lần chạy), Mắt Thần bắt [F] Cảm Ứng cột lửa giải băng & Cột Thủy Tinh thoát ải.",
+  "version": "1.2.7",
+  "updated_at": "2026-12-15",
+  "changelog": "Chống kẹt Sổ Tay Trưởng Thành (bấm ESC tắt & tự chạy lại lượt chưa xong, tối đa 2 lần/lượt); bảo vệ đổi Slot không chạy đè nhân vật cũ; thêm tùy chọn Kiểm tra Pin (Chống lố pin) & nút Test Đọc Pin.",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

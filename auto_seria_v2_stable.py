@@ -963,6 +963,130 @@ class SeriaEngineV2:
             and abs(rgb1[2] - rgb2[2]) <= tolerance
         )
 
+    def is_so_tay_truong_thanh_open(self, threshold=0.68):
+        """Nhận diện bảng [Sổ Tay Trưởng Thành] che Sảnh bằng White-Mask."""
+        return self._match_white_mask_template("so_tay_truong_thanh", (230, 65, 620, 185), threshold=threshold)
+
+    def is_energy_modal_open(self, threshold=0.68):
+        """Nhận diện bảng [BỔ SUNG NĂNG LƯỢNG] bằng White-Mask."""
+        return self._match_white_mask_template("bo_sung_nang_luong", (320, 160, 700, 250), threshold=threshold)
+
+    def _classify_energy_char(self, patch, allow_slash=True):
+        """Phân loại 1 ký tự (0-9 hoặc '/') từ mask trắng trong bảng Năng Lượng."""
+        best_ch, best_sc = "?", -1.0
+        char_map = [(str(i), f"pin_digit_{i}") for i in range(10)]
+        if allow_slash:
+            char_map.append(("/", "pin_digit_slash"))
+        ar_p = patch.shape[1] / max(1, patch.shape[0])
+        for ch, tpl_name in char_map:
+            tpl = self.templates.get(tpl_name)
+            if tpl is None:
+                continue
+            tpl_gray = cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY) if tpl.ndim == 3 else tpl
+            _, tpl_bin = cv2.threshold(tpl_gray, 127, 255, cv2.THRESH_BINARY)
+            th, tw = tpl_bin.shape[:2]
+            resized = cv2.resize(patch, (tw, th), interpolation=cv2.INTER_AREA)
+            p_pad = cv2.copyMakeBorder(resized, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
+            t_pad = cv2.copyMakeBorder(tpl_bin, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=0)
+            res = cv2.matchTemplate(p_pad, t_pad, cv2.TM_CCOEFF_NORMED)
+            sc = float(res[0, 0]) - abs(ar_p - (tw / max(1, th))) * 0.35
+            if sc > best_sc:
+                best_sc = sc
+                best_ch = ch
+        return best_ch, best_sc
+
+    def _read_energy_from_screen(self, save_debug=False):
+        """Đọc chuỗi Pin cụm ngoài cùng bên phải (vd '70/120') khi bảng BỔ SUNG NĂNG LƯỢNG đang mở."""
+        screen = self.capture_screen((1170, 20, 1345, 78))
+        if screen is None or screen.size == 0:
+            return None, None, ""
+        if save_debug:
+            try:
+                os.makedirs(DEBUG_LOGS_DIR, exist_ok=True)
+                cv2.imwrite(os.path.join(DEBUG_LOGS_DIR, "pin_debug.png"), screen)
+            except Exception:
+                pass
+        gray = cv2.cvtColor(screen, cv2.COLOR_BGR2GRAY)
+        mask = (gray > 165).astype(np.uint8) * 255
+        n_labels, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        boxes = []
+        for i in range(1, n_labels):
+            x, y, w, h, area = stats[i]
+            if 11 <= h <= 26 and 3 <= w <= 16 and area >= 16:
+                boxes.append((int(x), int(y), int(w), int(h), mask[y:y + h, x:x + w]))
+        boxes.sort(key=lambda b: b[0])
+        if len(boxes) < 4:
+            return None, None, ""
+        # Chỉ có duy nhất 1 dấu '/' (thường ở vị trí -4, trước '120')
+        slash_idx = -1
+        best_slash_sc = -1.0
+        for idx, (_, _, _, _, patch) in enumerate(boxes):
+            ch, sc = self._classify_energy_char(patch, allow_slash=True)
+            if ch == "/" and 1 <= idx <= len(boxes) - 2 and sc > best_slash_sc:
+                best_slash_sc = sc
+                slash_idx = idx
+        if slash_idx == -1 and len(boxes) >= 5:
+            slash_idx = len(boxes) - 4
+
+        chars = []
+        for idx, (_, _, _, _, patch) in enumerate(boxes):
+            if idx == slash_idx:
+                chars.append("/")
+            else:
+                chars.append(self._classify_energy_char(patch, allow_slash=False)[0])
+        raw = "".join(chars)
+        if "/" in raw:
+            left_s, right_s = raw.split("/", 1)
+            left_digits = "".join(c for c in left_s if c.isdigit())
+            right_digits = "".join(c for c in right_s if c.isdigit())
+            if left_digits:
+                cur_val = int(left_digits)
+                cap_val = int(right_digits) if right_digits else 120
+                return cur_val, cap_val, raw
+        return None, None, raw
+
+    def read_current_energy(self, max_attempts=2, save_debug=False):
+        """Mở bảng BỔ SUNG NĂNG LƯỢNG từ Sảnh -> đọc số Pin hiện tại -> bấm [X] đóng bảng."""
+        self.force_foreground()
+        for attempt in range(1, max_attempts + 1):
+            self.check_hotkeys()
+            if not self.is_energy_modal_open(threshold=0.68)[0]:
+                if not self.is_lobby_loaded(threshold=0.58)[0]:
+                    self.check_and_close_popups(max_passes=1)
+                self.click_coord("btn_pin_2", delay=0.75, move_wait=0.25)
+                t0 = time.time()
+                while time.time() - t0 < 2.2:
+                    self.check_hotkeys()
+                    if self.is_energy_modal_open(threshold=0.68)[0]:
+                        break
+                    self._sleep_hotkeys(0.20)
+            if self.is_energy_modal_open(threshold=0.68)[0]:
+                self._sleep_hotkeys(0.25)
+                cur_val, cap_val, raw = self._read_energy_from_screen(save_debug=save_debug)
+                self.click_coord("btn_nut_tat", delay=0.55, move_wait=0.20, clicks=1)
+                if self.is_energy_modal_open(threshold=0.68)[0]:
+                    self.press_key("esc", hold=0.08, delay=0.45)
+                if cur_val is not None:
+                    self.log(f"-> [Mắt Thần Pin] Đọc được: '{raw}' -> Pin hiện tại: {cur_val}/{cap_val}")
+                    return cur_val, cap_val, raw
+                self.log(f"-> [Mắt Thần Pin] Lần {attempt}/{max_attempts} chưa tách được số (raw='{raw}')...")
+            else:
+                self.log(f"-> [Mắt Thần Pin] Lần {attempt}/{max_attempts} chưa thấy bảng BỔ SUNG NĂNG LƯỢNG...")
+        return None, None, ""
+
+    def test_read_energy(self):
+        """Chức năng cho nút Test Đọc Pin tại Sảnh Chính."""
+        self.log("\n=== [TEST ĐỌC PIN (MẮT THẦN BẢNG NĂNG LƯỢNG)] ===")
+        cur_val, cap_val, raw = self.read_current_energy(max_attempts=2, save_debug=True)
+        if cur_val is None:
+            self.log("[!] Không đọc được số Pin! Hãy đảm bảo đang đứng ở Sảnh Chính.")
+            return False
+        self.log(
+            f"[OK] Pin hiện tại: {cur_val}/{cap_val} (raw='{raw}') | "
+            f"Ước tính đủ: {cur_val // 10} CP | {cur_val // 20} Ngục | {cur_val // 20} Cõi | {cur_val // 10} Cày Vàng"
+        )
+        return True
+
     def check_and_close_popups(self, max_passes=2):
         """Quét các tọa độ dấu [X] popup 2 lần liên tiếp ngay sau khi vào game thành công."""
         self.check_hotkeys()
@@ -975,6 +1099,15 @@ class SeriaEngineV2:
         for scan_idx in range(1, max_passes + 1):
             self.log(f"-> Quét Popup Sảnh lần {scan_idx}/{max_passes}...")
             closed_this_pass = False
+
+            ok_book, sc_book = self.is_so_tay_truong_thanh_open(threshold=0.68)
+            if ok_book:
+                self.log(f"[Popup Sảnh] Phát hiện [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> Bấm [ESC] tắt bảng!")
+                self.press_esc(delay=0.9)
+                closed_any = True
+                closed_this_pass = True
+                continue
+
             for btn_name, target_colors in popup_targets:
                 if btn_name not in COORDS:
                     continue
@@ -1065,7 +1198,12 @@ class SeriaEngineV2:
                 return True
             if attempt > 1:
                 self.log(f"-> [Thử lại {attempt}/3] Mở lại Menu Sảnh vào [LIST NHÂN VẬT]...")
+            if not self.is_lobby_loaded(threshold=0.60)[0] and not self.is_esc_menu_open(threshold=0.62)[0]:
+                if not self.check_and_close_popups(max_passes=1):
+                    self.press_esc(delay=0.9)
             self.click_coord("btn_menu", delay=1.0, move_wait=0.20)
+            if not self.is_esc_menu_open(threshold=0.62)[0]:
+                self.press_esc(delay=1.2)
             if not self.is_esc_menu_open(threshold=0.62)[0]:
                 self.press_esc(delay=1.2)
             self.click_coord("btn_cai_dat_gear", delay=1.0, move_wait=0.20)
@@ -1227,7 +1365,11 @@ class SeriaEngineV2:
         self.log(f"\n=== [ĐỔI NHÂN VẬT: SLOT {slot_num}/{total_chars}{mode_tag}] ===")
 
         if from_screen == "lobby":
-            self.open_char_select_from_lobby()
+            if not self.open_char_select_from_lobby() and not self.is_char_select_open()[0]:
+                self.log("[!] Chưa mở được [LIST NHÂN VẬT] (nghi bị Popup che) -> Quét tắt Popup & thử mở lại...")
+                self.check_and_close_popups(max_passes=2)
+                if not self.open_char_select_from_lobby() and not self.is_char_select_open()[0]:
+                    raise RuntimeError(f"Không thể mở màn Chọn Nhân Vật để chuyển sang Slot {slot_num} (tránh chạy trùng nhân vật cũ)!")
         elif from_screen == "dungeon":
             self.open_char_select_from_dungeon()
         else:
@@ -1239,7 +1381,7 @@ class SeriaEngineV2:
         self.log(f"-> Thao tác: {desc}")
         self.log("-> Giữ nguyên danh sách nhân vật cố định, TUYỆT ĐỐI KHÔNG CUỘN CHUỘT!")
 
-        # Bấm chọn ô nhân vật (đợi 1.6s cho game đổi hẳn sang nhân vật mới trước khi bấm VÀO GAME)
+        # Bấm chọn ô nhân vật ĐÚNG 1 LẦN (bấm 2 lần trên slot_2 thay thế sẽ bị nhảy cóc sang slot kế tiếp!)
         self.click(x, y, delay=1.6, move_wait=0.28, label=f"Chọn Slot {slot_num}")
 
         # Bấm [VÀO GAME]
@@ -4447,6 +4589,7 @@ class AutoSeriaV2App:
         self.already_in_lobby_var = tk.BooleanVar(value=True)
         self.run_mode_var = tk.StringVar(value="🔁 Theo Giai Đoạn (Mới)")
         self.filter_bots_cp_nt_var = tk.BooleanVar(value=False)
+        self.check_pin_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="Sẵn sàng")
 
         self.slot_vars = {}
@@ -4617,7 +4760,11 @@ class AutoSeriaV2App:
             variable=self.filter_bots_cp_nt_var,
             command=lambda: setattr(self.engine, "filter_bots_cp_nt", self.filter_bots_cp_nt_var.get()),
         ).pack(side="left", padx=(10, 2))
-        tk.Label(top_r2, text="(Cõi luôn lọc 4 Bot)", fg="#64748b", font=("Segoe UI", 8, "italic")).pack(side="left", padx=6)
+        ttk.Checkbutton(
+            top_r2,
+            text="🔋 Kiểm tra Pin (Chống lố pin)",
+            variable=self.check_pin_var,
+        ).pack(side="left", padx=(8, 2))
 
         # BẢNG 12 SLOT DẠNG LƯỚI CĂN THẲNG CỘT
         slots_frame = ttk.LabelFrame(tab_main, text=" Cấu hình từng nhân vật ")
@@ -4678,6 +4825,7 @@ class AutoSeriaV2App:
         ttk.Spinbox(test_row1, from_=1, to=12, textvariable=self.test_slot_var, width=4).pack(side="left", padx=3)
         ttk.Button(test_row1, text="▶ Đổi NV (Thay Thế)", command=lambda: self.run_test_switch(is_direct=False)).pack(side="left", padx=4, fill="x", expand=True)
         ttk.Button(test_row1, text="💰 Cày Clone Vàng", command=self.run_test_cay_clone_vang).pack(side="left", padx=4, fill="x", expand=True)
+        ttk.Button(test_row1, text="🔋 Test Đọc Pin", command=self.run_test_pin).pack(side="left", padx=4, fill="x", expand=True)
 
         test_row2 = ttk.Frame(test_frame)
         test_row2.pack(fill="x", padx=5, pady=3)
@@ -4989,7 +5137,11 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.6 (Mới nhất)\n"
+            "★ Bản v1.2.7 (Mới nhất)\n"
+            "• Thêm Mắt Thần nhận diện & đóng bảng [Sổ Tay Trưởng Thành] bằng ESC; tự động chạy lại lượt ải vừa bị đá ra (tối đa 2 lần/lượt).\n"
+            "• Bảo vệ đổi Slot: chỉ chọn nhân vật khi đã vào đúng [LIST NHÂN VẬT], tránh chạy trùng nhân vật cũ.\n"
+            "• Thêm tùy chọn [🔋 Kiểm tra Pin (Chống lố pin)] & nút [🔋 Test Đọc Pin] qua bảng Bổ Sung Năng Lượng.\n\n"
+            "★ Bản v1.2.6\n"
             "• Thêm chế độ Cày Clone Vàng (Thánh Đường Băng → Đại Tế Ác Hóa) với nút test 💰 Cày Clone Vàng.\n"
             "• Tích hợp mục 12. Cày Clone Vàng vào Tab Tùy Chọn Daily (kèm ô nhập Số lần chạy) & Full Auto.\n"
             "• Thêm Mắt Thần nhận diện [F] Cảm Ứng cột lửa giải băng & Cột Thủy Tinh (thoát phó bản) + tự Hồi Sinh.\n\n"
@@ -5066,6 +5218,7 @@ class AutoSeriaV2App:
             "already_in_lobby": self.already_in_lobby_var.get(),
             "run_mode": self.run_mode_var.get(),
             "filter_bots_cp_nt": self.filter_bots_cp_nt_var.get(),
+            "check_pin_enabled": self.check_pin_var.get(),
             "speed_mode": self.speed_mode_var.get(),
             "cam_px_per_deg": getattr(self.engine, "cam_px_per_deg", 2.1),
             "cam_sign": getattr(self.engine, "cam_sign", 1),
@@ -5122,6 +5275,7 @@ class AutoSeriaV2App:
             saved_filter = bool(data.get("filter_bots_cp_nt", False))
             self.filter_bots_cp_nt_var.set(saved_filter)
             self.engine.filter_bots_cp_nt = saved_filter
+            self.check_pin_var.set(bool(data.get("check_pin_enabled", False)))
             saved_speed = data.get("speed_mode", "⚖ Chuẩn (1.0x)")
             self.speed_mode_var.set(saved_speed)
             self.engine.set_speed_mode(saved_speed)
@@ -5429,6 +5583,9 @@ class AutoSeriaV2App:
                 self.engine.blackbox_stop()
         self._run_in_worker(_run_gold, "Cày Clone Vàng (Đại Tế Ác Hóa)")
 
+    def run_test_pin(self):
+        self._run_in_worker(self.engine.test_read_energy, "Test Đọc Pin (Mắt Thần)")
+
     def run_test_relogin(self):
         self._run_in_worker(self.engine.exit_dungeon_to_lobby, "Thoát Ải Về Sảnh (Giữ Đúng NV Hiện Tại)")
 
@@ -5548,17 +5705,41 @@ class AutoSeriaV2App:
             if self.daily_opts.get("cay_clone_vang", None) and self.daily_opts["cay_clone_vang"].get():
                 g_times = max(1, self._safe_int(self.cay_clone_vang_times_var, 1))
                 s_num = self._safe_int(self.test_slot_var, 1)
-                self._run_stage_turns(f"Slot {s_num}", "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once)
+                self._run_stage_turns(f"Slot {s_num}", "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once, pin_cost=10)
         self._run_in_worker(_do_daily, "Test Daily")
 
-    def _run_stage_turns(self, slot_label, stage_label, total_turns, run_once_fn):
-        """Chạy đủ số lượt ải; chỉ tính xong và sang lượt mới khi lượt hiện tại thành công."""
+    def _run_stage_turns(self, slot_label, stage_label, total_turns, run_once_fn, pin_cost=0):
+        """Chạy đủ số lượt ải; tự kiểm tra Pin nếu bật & tự chạy lại tối đa 2 lần/lượt nếu hiện Sổ Tay Trưởng Thành."""
         completed = 0
+        book_retries = 0
         while completed < total_turns and self.engine.is_running:
             current_turn = completed + 1
+            if pin_cost > 0 and self.check_pin_var.get():
+                cur_pin, cap_pin, _ = self.engine.read_current_energy(max_attempts=2)
+                if cur_pin is not None and cur_pin < pin_cost:
+                    self.append_log(
+                        f"-> [DỪNG {stage_label}] {slot_label} chỉ còn {cur_pin}/{cap_pin} Pin "
+                        f"(< {pin_cost} Pin cần thiết) -> Dừng để không lố pin!"
+                    )
+                    break
             self.append_log(f"-> {slot_label}: {stage_label} Bot 4 Người ({current_turn}/{total_turns})...")
             if run_once_fn():
+                time.sleep(0.5)
+                ok_book, sc_book = self.engine.is_so_tay_truong_thanh_open(threshold=0.68)
+                if ok_book:
+                    self.engine.press_esc(delay=0.9)
+                    if book_retries < 2:
+                        book_retries += 1
+                        self.append_log(
+                            f"-> [!] Phát hiện [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> "
+                            f"Lượt {current_turn}/{total_turns} chưa xong, bấm [ESC] & chạy lại (lần {book_retries}/2)!"
+                        )
+                        continue
+                    self.append_log(
+                        f"-> [!] Đã thử lại {book_retries} lần cho lượt {current_turn}/{total_turns} nhưng vẫn hiện [Sổ Tay Trưởng Thành] -> Bỏ qua để tránh kẹt!"
+                    )
                 completed += 1
+                book_retries = 0
             else:
                 self.append_log(f"-> [Giữ nguyên lượt {current_turn}/{total_turns}] Chưa ghép được 4 Bot, vào lại lượt này...")
                 time.sleep(1.0)
@@ -5601,7 +5782,7 @@ class AutoSeriaV2App:
                 cp_times = self._safe_int(cfg["cp_times"], 0)
                 if cp_times > 0:
                     self._maybe_buy_permits_once(slot_label, slot_num, bought_permit_slots, reason="Trước Chinh Phạt")
-                    self._run_stage_turns(slot_label, "Chinh Phạt", cp_times, self.engine.run_chinh_phat_once)
+                    self._run_stage_turns(slot_label, "Chinh Phạt", cp_times, self.engine.run_chinh_phat_once, pin_cost=10)
             return
 
         if phase_key == "nt":
@@ -5609,14 +5790,14 @@ class AutoSeriaV2App:
                 nt_times = self._safe_int(cfg["nt_times"], 0)
                 if nt_times > 0:
                     self._maybe_buy_permits_once(slot_label, slot_num, bought_permit_slots, reason="Trước Ngục Tối")
-                    self._run_stage_turns(slot_label, "Ngục Tối", nt_times, self.engine.run_nguc_toi_once)
+                    self._run_stage_turns(slot_label, "Ngục Tối", nt_times, self.engine.run_nguc_toi_once, pin_cost=20)
             return
 
         if phase_key == "chk":
             # Cõi Hư Không không cần vé -> không mua giấy phép trước khi đi Cõi
             if cfg.get("do_chk", None) and cfg["do_chk"].get():
                 chk_times = self._safe_int(cfg["chk_times"], 0)
-                self._run_stage_turns(slot_label, "Cõi Hư Không", chk_times, self.engine.run_coi_hu_khong_once)
+                self._run_stage_turns(slot_label, "Cõi Hư Không", chk_times, self.engine.run_coi_hu_khong_once, pin_cost=20)
             return
 
         if phase_key == "daily":
@@ -5655,7 +5836,7 @@ class AutoSeriaV2App:
             if self.daily_opts.get("cay_clone_vang", None) and self.daily_opts["cay_clone_vang"].get():
                 if self.engine.is_running:
                     g_times = max(1, self._safe_int(self.cay_clone_vang_times_var, 1))
-                    self._run_stage_turns(slot_label, "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once)
+                    self._run_stage_turns(slot_label, "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once, pin_cost=10)
 
     def _execute_character_plan(self, slot_label, cfg, slot_num=None):
         """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Cõi Hư Không, Daily (dùng cho Chạy NV Hiện Tại)."""
