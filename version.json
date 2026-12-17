@@ -1,7 +1,7 @@
 {
-  "version": "1.2.7",
-  "updated_at": "2026-12-15",
-  "changelog": "Chống kẹt Sổ Tay Trưởng Thành (bấm ESC tắt & tự chạy lại lượt chưa xong, tối đa 2 lần/lượt); bảo vệ đổi Slot không chạy đè nhân vật cũ; thêm tùy chọn Kiểm tra Pin (Chống lố pin) & nút Test Đọc Pin.",
+  "version": "1.2.8",
+  "updated_at": "2026-12-17",
+  "changelog": "Thêm tùy chọn Tự đánh Boss (CP/Ngục) chạy combo Tab + E,E,1,1,2,2,3,3,4,4; sửa chuột Hyper-V VM (_move_cursor_exact); tap 2 lần tắt Bảng Thưởng (cách 2s); bỏ đọc Pin.",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"
