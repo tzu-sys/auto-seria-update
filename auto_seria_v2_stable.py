@@ -1435,6 +1435,19 @@ class SeriaEngineV2:
                 return True, best, label
         return False, best_overall, ""
 
+    def _exit_if_crystal_pillar_open(self, threshold=0.65):
+        """Nếu nhân vật bị hút vào Cột Thủy Tinh (hiện 3 lựa chọn), bấm [C] Thoát Phó Bản về Sảnh."""
+        ok_crys, sc_crys = self.is_crystal_pillar_open(threshold=threshold)
+        if not ok_crys:
+            return False
+        self.log(f"-> [Mắt Thần Cột Thủy Tinh] Đang mở 3 lựa chọn (score={sc_crys:.2f}) -> Bấm [C] (Thoát Phó Bản) về Sảnh!")
+        self.press_key("c", hold=0.15, delay=1.2)
+        self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+        self.force_foreground()
+        self.press_key('space', hold=0.10, delay=0.40)
+        self.check_and_close_popups()
+        return True
+
     def reload_current_char_to_lobby(self, use_smart_vision=True):
         """
         Thoát ải về Sảnh Chính (chỉ chạy SAU KHI đã thấy & tắt xong bảng phần thưởng):
@@ -1462,11 +1475,16 @@ class SeriaEngineV2:
             self.check_and_close_popups()
             return
 
+        if self._exit_if_crystal_pillar_open():
+            return
+
         # Thử tối đa 2 lần bấm Icon Cửa Thoát Ải -> XÁC NHẬN (phòng trường hợp cú đầu bị lỡ do vừa tắt bảng thưởng)
         for exit_try in range(1, 3):
             self.check_hotkeys()
             if self.is_lobby_loaded(threshold=0.62)[0]:
                 break
+            if self._exit_if_crystal_pillar_open():
+                return
 
             # Chờ tối đa 3.0s cho Icon Cửa Thoát Ải hiện rõ trên mép trên
             t_wait_door = time.time()
@@ -1474,6 +1492,8 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 if self._match_white_mask_template("dungeon_icon_exit", (725, 35, 815, 115), threshold=0.56)[0]:
                     break
+                if self._exit_if_crystal_pillar_open():
+                    return
                 if self.is_lobby_loaded(threshold=0.62)[0]:
                     break
                 self._sleep_hotkeys(0.3)
@@ -3707,40 +3727,38 @@ class SeriaEngineV2:
                 self.press_key("shift", hold=0.10, delay=0.25)
                 self.press_key("v", hold=0.15, delay=1.0)
                 self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 2 - Cột lửa 2", steer_at=(2.0, "a", 0.25))
-                self.log("-> Bấm [F] x2 kích hoạt cột lửa (Bãi 2) -> Đợi 1.25s -> [Tab] -> Combo 3, 3, 4, 4, 5, 5...")
+                self.log("-> Bấm [F] x2 kích hoạt cột lửa (Bãi 2) -> Đợi 1.25s -> [Tab] -> Combo 3, 4, 5...")
                 self.press_key("f", hold=0.12, delay=0.20)
                 self.press_key("f", hold=0.12, delay=1.25)
                 self.press_key("tab", hold=0.08, delay=0.25)
-                self._cast_skill_combo(("3", "3", "4", "4", "5", "5"), step_delay=0.40, post_wait=3.0)
+                self._cast_skill_combo(("3", "4", "5"), step_delay=0.40, post_wait=3.0)
                 self.log("-> Bấm thêm [F] lần cuối ở Bãi 2...")
                 self.press_key("f", hold=0.12, delay=0.35)
 
-                # Boss cuối: Bấm V 3 lần + đợi 2.0s cho cam quay hẳn về Boss -> W 6.0s -> Tab -> E, E -> spam 1..4
+                # Boss cuối: Bấm V 3 lần + đợi 2.0s cho cam quay hẳn về Boss -> W 4.0s -> Tab -> E, E -> spam 1..4
                 self.log("-> Bấm [V] x3 & đợi 2.0s cho cam quay hẳn về hướng Boss cuối...")
                 self.press_key("v", hold=0.12, delay=0.45)
                 self.press_key("v", hold=0.12, delay=0.45)
                 self.press_key("v", hold=0.12, delay=2.0)
-                self.log("-> Đi thẳng [W] 6.0s + nhấp nhẹ [Shift] tới Boss cuối...")
+                self.log("-> Đi thẳng [W] 4.0s + nhấp nhẹ [Shift] tới Boss cuối...")
                 pydirectinput.keyDown("w")
                 time.sleep(0.12)
                 pydirectinput.keyDown("shift")
                 time.sleep(0.10)
                 pydirectinput.keyUp("shift")
                 try:
-                    self._sleep_hotkeys(5.8)
+                    self._sleep_hotkeys(3.8)
                 finally:
                     self.release_movement_keys()
                     time.sleep(0.15)
 
-                self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> E, E -> Spam 1, 2, 3, 4...")
-                self.press_key("tab", hold=0.08, delay=0.30)
-                self.press_key("e", hold=0.08, delay=1.20)
-                self.press_key("e", hold=0.08, delay=0.80)
+                self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> Spam liên tục E, 1, 2, 3, 4, 5 không chờ...")
+                self.press_key("tab", hold=0.08, delay=0.15)
 
                 t_wait = time.time()
-                crystal_seen = False
+                reward_closed = False
                 already_in_lobby = False
-                boss_keys = ("1", "2", "3", "4")
+                boss_keys = ("e", "1", "2", "3", "4", "5")
                 bk_idx = 0
                 while time.time() - t_wait < 300.0:
                     self.check_hotkeys()
@@ -3753,17 +3771,10 @@ class SeriaEngineV2:
                             sc_rew = max(sc_tg, sc_pt)
                             matched_rew = "reward_wide"
                     if found_rew:
-                        self.log(f"-> [OK] Phát hiện Bảng Thưởng ({matched_rew}, score={sc_rew:.2f}) -> Ngừng combo & Tắt (1095, 735)!")
-                        self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt bảng thưởng")
-                        if self.is_dungeon_reward_open(threshold=0.66)[0]:
-                            self.click(1095, 735, delay=0.6, move_wait=0.20, label="Tắt hẳn bảng thưởng")
-                        self._sleep_hotkeys(0.8)
-                        break
-
-                    ok_crys, sc_crys = self.is_crystal_pillar_open(threshold=0.65)
-                    if ok_crys:
-                        self.log(f"-> [Mắt Thần Cột Thủy Tinh] Phát hiện Cột Thủy Tinh (score={sc_crys:.2f})!")
-                        crystal_seen = True
+                        self.log(f"-> [OK] Phát hiện Bảng Thưởng ({matched_rew}, score={sc_rew:.2f}) -> Ngừng combo & Tắt từ từ (1095, 735) x2...")
+                        self.click(1095, 735, delay=2.0, move_wait=0.25, label="Tắt bảng thưởng (lần 1)")
+                        self.click(1095, 735, delay=2.0, move_wait=0.25, label="Tap lại bảng thưởng (lần 2)")
+                        reward_closed = True
                         break
 
                     rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
@@ -3777,32 +3788,16 @@ class SeriaEngineV2:
                         already_in_lobby = True
                         break
 
-                    # Màn hình Rank SSS / Bảng Thưởng làm ẩn HUD ải -> ngừng combo & bấm tắt (1095, 735)
-                    if (time.time() - t_wait) >= 4.0 and not self.is_dungeon_hud_open(threshold=0.55)[0]:
-                        self._sleep_hotkeys(0.45)
-                        if (
-                            not self.is_dungeon_hud_open(threshold=0.55)[0]
-                            and not self.is_revive_popup_open(threshold=0.62)[0]
-                            and not self.is_lobby_loaded(threshold=0.62)[0]
-                            and not self.is_crystal_pillar_open(threshold=0.65)[0]
-                        ):
-                            self.log("-> [Mắt Thần Rank/Thưởng] Màn hình chiến thắng/thưởng đã hiện -> Ngừng combo & Tắt (1095, 735)!")
-                            self.click(1095, 735, delay=0.9, move_wait=0.20, label="Tắt Rank/Thưởng")
-                            if not self.is_crystal_pillar_open(threshold=0.65)[0] and not self.is_dungeon_hud_open(threshold=0.55)[0]:
-                                self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt hẳn bảng thưởng")
-                            self._sleep_hotkeys(0.8)
-                            break
-
-                    self.press_key(boss_keys[bk_idx % len(boss_keys)], hold=0.07, delay=0.35)
+                    self.press_key(boss_keys[bk_idx % len(boss_keys)], hold=0.05, delay=0.08)
                     bk_idx += 1
 
                 if already_in_lobby:
                     continue
-                if crystal_seen:
-                    self.press_key("c", hold=0.12, delay=0.8)
-                    self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
-                else:
+                if reward_closed:
                     self.reload_current_char_to_lobby(use_smart_vision=True)
+                else:
+                    self.log("-> [Cảnh báo] Quá 300s chưa thấy Bảng Thưởng -> Không tự thoát ải, dừng lượt để tránh thoát nhầm!")
+                    return False
             return True
         finally:
             stop_ld.set()
@@ -5553,7 +5548,11 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.9 (Mới nhất)\n"
+            "★ Bản v1.3.0 (Mới nhất)\n"
+            "• Tối ưu mục [13. Cày Clone Vàng + LDPlayer]: Bãi 2 combo 3, 4, 5 -> đi thẳng W 4.0s tới Boss cuối -> spam liên tục không chờ E, 1, 2, 3, 4, 5 cho tới khi hiện Bảng Thưởng.\n"
+            "• Chống thoát ải nhầm: Chỉ thoát ải sau khi phát hiện Bảng Thưởng và tap tắt (1095, 735) 2 lần từ từ (cách nhau 2.0s).\n"
+            "• Chống kẹt Cột Thủy Tinh: Tự nhận diện 3 lựa chọn Cột Thủy Tinh trong reload_current_char_to_lobby để bấm [C] Thoát Phó Bản về Sảnh.\n\n"
+            "★ Bản v1.2.9\n"
             "• Thêm mục [13. Cày Clone Vàng + LDPlayer (Đại Tế Ác Hóa)]: Luồng ADB ngầm tự quét & bấm CHUẨN BỊ trên 1-3 tab LDPlayer (không chiếm chuột/phím), tự bấm KHIÊU CHIẾN (Ghép định hướng) & x2 quà, combo từng bãi quái/Boss và thoát sảnh lặp lại.\n"
             "• Tối ưu Cõi Hư Không (Boss 1 -> Boss 2): Bấm Shift x2 trước khi chạy chặng 10.0s (W -> W+D 1.75s -> thả D).\n"
             "• Tối ưu Cõi Hư Không (Bước 16): Đứng yên chờ sau [P Bỏ qua] và định kỳ bấm W 2.0s mỗi 10.0s.\n\n"
