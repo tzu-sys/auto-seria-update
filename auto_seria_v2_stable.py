@@ -103,6 +103,7 @@ COORDS = {
     "thanh_duong_bang": (142, 547),        # Thẻ Thánh Đường Băng trong Thám Hiểm
     "dai_te_ac_hoa": (405, 479),           # Thẻ Đại Tế Ác Hóa
     "khieu_chien_nhom_dai_te": (799, 581), # Nút Khiêu Chiến Nhóm Đại Tế Ác Hóa
+    "btn_khieu_chien_dinh_huong": (1215, 721), # Nút KHIÊU CHIẾN đỏ trong màn Ghép Định Hướng
 
     # --- Cõi Hư Không (Khe Nứt) ---
     "tab_coi_hu_khong": (147, 364),        # Tab Cõi Hư Không bên trái
@@ -1763,6 +1764,7 @@ class SeriaEngineV2:
         self.click_coord("tab_tham_hiem", delay=1.1, move_wait=0.24)
         self.click_coord("thanh_duong_bang", delay=1.0, move_wait=0.24)
         self.click_coord("dai_te_ac_hoa", delay=1.0, move_wait=0.24)
+        self.click_coord("btn_nhan_doi_qua", delay=0.9, move_wait=0.22)
         self.click_coord("khieu_chien_nhom_dai_te", delay=1.3, move_wait=0.25)
 
     def open_coi_hu_khong_team(self):
@@ -2855,7 +2857,7 @@ class SeriaEngineV2:
 
     def move_from_boss1_to_boss2(
         self,
-        sprint_seconds=20.0,
+        sprint_seconds=10.0,
         wait_before_turn_seconds=3.0,
         turn_d_seconds=1.5,
         sprint_extra_seconds=5.0,
@@ -2866,14 +2868,9 @@ class SeriaEngineV2:
     ):
         """
         Lộ trình sau khi xong Boss 1 sang Boss 2:
-        1. Giữ W + Shift chạy nhanh thẳng trong 20.0s
-        2. Dừng lại đợi 3.0s trước khi bẻ lái
-        3. Sử dụng phím D trong 1.5s để bẻ lái sang phải
-        4. Tiếp tục chạy nhanh thẳng bằng W + Shift thêm 5.0s
-        5. Dừng lại đợi 10.0s
-        6. Đi bộ thẳng (giữ W ~2.0s) vào giữa
-        7. Dừng lại đợi thêm 10.0s nữa
-        8. Đi thẳng bằng W thêm 1.5s nữa
+        0. Bấm Shift 2 lần trước khi di chuyển vào Boss 2
+        1. Chạy 10.0s: 0-7s giữ W (tap nhẹ Shift) -> 7-8.75s giữ W+D (1.75s) -> 8.75-10s thả D giữ W (1.25s)
+        2..8. Các bước dự phòng nếu chưa thấy [P Bỏ qua] (vẫn quét P liên tục để nhảy thẳng sang Bước 16).
         """
         self.check_hotkeys()
         self.force_foreground()
@@ -2892,15 +2889,32 @@ class SeriaEngineV2:
                     return True
             return False
 
-        # 1. Giữ W + Shift 20s chạy nhanh thẳng
-        self.log(f"-> [Sau Boss 1] Giữ [W + Shift] chạy nhanh thẳng ({sprint_seconds:.1f}s)...")
+        # 0. Bấm Shift 2 lần trước khi di chuyển vào Boss 2
+        self.log("-> [Sau Boss 1] Bấm [Shift] 2 lần trước khi di chuyển vào Boss 2...")
+        self.press_key("shift", hold=0.10, delay=0.25)
+        self.press_key("shift", hold=0.10, delay=0.25)
+
+        # 1. Chặng 10s: 0-7s W (+ tap nhẹ Shift) -> 7-8.75s W+D (1.75s) -> 8.75-10s thả D vẫn giữ W
+        self.log(f"-> [Sau Boss 1] Chạy {sprint_seconds:.1f}s (0-7s W + tap Shift -> 7-8.75s W+D -> 8.75-10s giữ W)...")
         pydirectinput.keyDown("w")
+        time.sleep(0.10)
         pydirectinput.keyDown("shift")
+        time.sleep(0.10)
+        pydirectinput.keyUp("shift")
+        d_pressed = False
+        d_released = False
         try:
             t0 = time.time()
             while time.time() - t0 < sprint_seconds:
                 self.check_hotkeys()
-                if (time.time() - t0) >= 6.0 and _check_boss2_p():
+                elapsed = time.time() - t0
+                if elapsed >= 7.0 and not d_pressed:
+                    d_pressed = True
+                    pydirectinput.keyDown("d")
+                if elapsed >= 8.75 and not d_released:
+                    d_released = True
+                    pydirectinput.keyUp("d")
+                if elapsed >= 6.0 and _check_boss2_p():
                     return True
                 time.sleep(0.05)
         finally:
@@ -3045,18 +3059,13 @@ class SeriaEngineV2:
         self.check_hotkeys()
         self.force_foreground()
 
-        # 1. Di chuyển liên tục W, A, D (nếu bật Mắt Thần sẽ dừng ngay khi thấy bảng CHIẾN THẮNG)
+        # 1. Đứng yên, mỗi 10s giữ W 2.0s (nếu bật Mắt Thần sẽ dừng ngay khi thấy bảng CHIẾN THẮNG)
         mode_note = f"tối đa {wait_boss2_seconds:.0f}s, tự dừng khi thấy [CHIẾN THẮNG]" if use_victory_detect else f"{wait_boss2_seconds:.1f}s"
-        self.log(f"-> [Bước 16] ({mode_note}): Di chuyển liên tục [W, A, D] (20s đầu tap Tab, giây 20 đi thẳng W 1.0s)...")
+        self.log(f"-> [Bước 16] ({mode_note}): Đứng yên, cứ mỗi 10.0s bấm [W] di chuyển 2.0s...")
         t0 = time.time()
-        last_p_time = 0.0
-        last_tab_time = 0.0
+        last_w_time = time.time()
         last_scan_time = 0.0
         victory_seen = False
-        walk_last_20_done = False
-        walk_trigger_at = 20.0
-        tap_cycle = ("w", "a", "w", "d")
-        cycle_idx = 0
         try:
             while time.time() - t0 < wait_boss2_seconds:
                 self.check_hotkeys()
@@ -3067,64 +3076,40 @@ class SeriaEngineV2:
                     last_scan_time = elapsed
                     found_vic, vic_score = self.is_coi_victory_open(threshold=0.72)
                     if found_vic:
-                        self.log(f"-> [OK] Đã phát hiện bảng [CHIẾN THẮNG] Cõi Hư Không sau {elapsed:.1f}s (score={vic_score:.2f})! Dừng W/A/D ngay!")
+                        self.log(f"-> [OK] Đã phát hiện bảng [CHIẾN THẮNG] Cõi Hư Không sau {elapsed:.1f}s (score={vic_score:.2f})! Dừng ngay!")
                         victory_seen = True
                         break
-                    # Nếu nhân vật bị Boss 2 đánh bại -> bấm HỒI SINH TẠI CHỖ và tiếp tục chạy/đợi!
                     rev_open, rx, ry, r_score = self.is_revive_popup_open(threshold=0.62)
                     if rev_open:
                         self.release_movement_keys()
                         self.log(f"-> [HỒI SINH] Phát hiện bị Boss đánh bại (score={r_score:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
                         self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
                         continue
-                    # Nếu phó bản đã tự đóng về Sảnh Chính -> dừng luôn
                     if elapsed > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
                         self.log("-> [OK] Phát hiện phó bản Cõi đã tự đóng về Sảnh Chính!")
                         victory_seen = True
                         break
 
-                if simple_w_3s:
-                    if (time.time() - last_p_time) >= 3.0:
-                        last_p_time = time.time()
-                        pydirectinput.keyDown("w")
-                        time.sleep(0.45)
-                        pydirectinput.keyUp("w")
-                    time.sleep(0.15)
-                    continue
-
-                # Tại giây 20.0: đi thẳng bằng W khoảng 1.0s
-                if elapsed >= walk_trigger_at and not walk_last_20_done:
-                    walk_last_20_done = True
-                    self.log("-> [Bước 16] Tại giây 20.0: Giữ phím [W] đi thẳng 1.0s...")
+                w_interval = 3.0 if simple_w_3s else 10.0
+                w_dur = 0.45 if simple_w_3s else 2.0
+                if (time.time() - last_w_time) >= w_interval:
+                    last_w_time = time.time()
+                    if not simple_w_3s:
+                        self.log("-> [Bước 16] Đã đủ 10.0s -> Giữ [W] di chuyển 2.0s...")
                     pydirectinput.keyDown("w")
+                    t_w = time.time()
                     try:
-                        t_w = time.time()
-                        while time.time() - t_w < 1.0:
+                        while time.time() - t_w < w_dur:
                             self.check_hotkeys()
-                            time.sleep(0.05)
+                            if use_victory_detect and self.is_coi_victory_open(threshold=0.72)[0]:
+                                victory_seen = True
+                                break
+                            time.sleep(0.10)
                     finally:
                         pydirectinput.keyUp("w")
-                        time.sleep(0.05)
-                    continue
-
-                # Trong 20s đầu: tap phím Tab liên tục xen kẽ cùng W/A/D
-                if elapsed < 20.0 and (elapsed - last_tab_time) >= 0.35:
-                    pydirectinput.keyDown("tab")
-                    time.sleep(0.05)
-                    pydirectinput.keyUp("tab")
-                    last_tab_time = time.time() - t0
-
-                key = tap_cycle[cycle_idx % len(tap_cycle)]
-                cycle_idx += 1
-                pydirectinput.keyDown(key)
-                time.sleep(0.15)
-                pydirectinput.keyUp(key)
-                time.sleep(0.10)
-                # Bấm P mỗi 2 giây bỏ qua cutscene
-                elapsed = time.time() - t0
-                if elapsed - last_p_time >= 2.0:
-                    self.press_key('p', hold=0.03, delay=0.05)
-                    last_p_time = elapsed
+                    if victory_seen:
+                        break
+                time.sleep(0.20)
         finally:
             self.release_movement_keys()
             time.sleep(0.2)
@@ -3548,6 +3533,280 @@ class SeriaEngineV2:
 
         self.reload_current_char_to_lobby(use_smart_vision=True)
         return True
+
+    # --------------------------------------------------------------------------
+    # CÀY CLONE VÀNG + KÉO 1-3 TAB LDPLAYER (ADB NGẦM + KHIÊU CHIẾN LẠI CỘT THỦY TINH)
+    # --------------------------------------------------------------------------
+    def _find_ld_adb_exe(self):
+        """Tự tìm đường dẫn adb.exe của LDPlayer trên máy."""
+        import subprocess
+        candidates = [
+            r"Q:\LDPlayer\LDPlayer14\adb.exe",
+            r"C:\LDPlayer\LDPlayer9\adb.exe",
+            r"C:\LDPlayer\LDPlayer4.0\adb.exe",
+            r"D:\LDPlayer\LDPlayer9\adb.exe",
+            r"E:\LDPlayer\LDPlayer9\adb.exe",
+        ]
+        try:
+            for proc in psutil.process_iter(["name", "exe"]):
+                if (proc.info.get("name") or "").lower() in ("dnplayer.exe", "ldplayer.exe"):
+                    exe_p = proc.info.get("exe")
+                    if exe_p:
+                        cand = os.path.join(os.path.dirname(exe_p), "adb.exe")
+                        if os.path.isfile(cand):
+                            return cand
+        except Exception:
+            pass
+        for drive in ("Q", "C", "D", "E"):
+            base = f"{drive}:\\LDPlayer"
+            if os.path.isdir(base):
+                try:
+                    for sub in os.listdir(base):
+                        cand = os.path.join(base, sub, "adb.exe")
+                        if os.path.isfile(cand) and cand not in candidates:
+                            candidates.insert(0, cand)
+                except Exception:
+                    pass
+        for c in candidates:
+            if os.path.isfile(c):
+                return c
+        return "adb"
+
+    def _get_ld_devices(self, adb_exe, limit=3):
+        """Lấy danh sách serial các tab LDPlayer đang online qua ADB."""
+        import subprocess
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        try:
+            res = subprocess.run(
+                [adb_exe, "devices"],
+                capture_output=True, text=True, timeout=6, creationflags=flags
+            )
+            devs = []
+            for line in (res.stdout or "").splitlines():
+                parts = line.strip().split()
+                if len(parts) >= 2 and parts[1] == "device":
+                    devs.append(parts[0])
+            return devs[:max(1, limit)]
+        except Exception:
+            return []
+
+    def _adb_screencap_bgr(self, adb_exe, serial):
+        """Chụp màn hình ngầm 1 tab LDPlayer trong RAM (không chiếm chuột PC)."""
+        import subprocess
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        try:
+            res = subprocess.run(
+                [adb_exe, "-s", serial, "exec-out", "screencap", "-p"],
+                capture_output=True, timeout=5, creationflags=flags
+            )
+            if res.returncode != 0 or not res.stdout:
+                return None
+            arr = np.frombuffer(res.stdout, dtype=np.uint8)
+            return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        except Exception:
+            return None
+
+    def _adb_tap(self, adb_exe, serial, x, y):
+        """Gửi lệnh tap ngầm vào tọa độ (x, y) trên tab LDPlayer."""
+        import subprocess
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        try:
+            subprocess.run(
+                [adb_exe, "-s", serial, "shell", "input", "tap", str(int(x)), str(int(y))],
+                capture_output=True, timeout=4, creationflags=flags
+            )
+            return True
+        except Exception:
+            return False
+
+    def _ldplayer_auto_ready_loop(self, stop_event, ld_count=1):
+        """Luồng nền quét 1-3 tab LDPlayer: chỉ cần thấy bảng CHUẨN BỊ là bấm CHUẨN BỊ ngầm."""
+        adb_exe = self._find_ld_adb_exe()
+        devs = self._get_ld_devices(adb_exe, limit=ld_count)
+        self.log(f"-> [ADB LDPlayer] Khởi động luồng ngầm ({adb_exe}) | Tìm thấy {len(devs)}/{ld_count} tab: {devs}")
+        if not devs:
+            self.log("[!] Chưa thấy tab LDPlayer nào qua ADB -> Hãy vào Settings -> Other settings -> bật 'ADB debugging: Open local connection' trên LDPlayer!")
+        last_tap_ts = {}
+        last_scan_devs = time.time()
+        while self.is_running and not stop_event.is_set():
+            if (not devs or len(devs) < ld_count) and (time.time() - last_scan_devs >= 4.0):
+                devs = self._get_ld_devices(adb_exe, limit=ld_count)
+                last_scan_devs = time.time()
+            for ser in devs:
+                if not self.is_running or stop_event.is_set():
+                    break
+                if time.time() - last_tap_ts.get(ser, 0.0) < 2.5:
+                    continue
+                frame = self._adb_screencap_bgr(adb_exe, ser)
+                if frame is None or frame.size == 0:
+                    continue
+                if self.is_match_popup_open(frame):
+                    fh, fw = frame.shape[:2]
+                    tx = int(866 * fw / 1366)
+                    ty = int(615 * fh / 768)
+                    self._adb_tap(adb_exe, ser, tx, ty)
+                    last_tap_ts[ser] = time.time()
+                    self.log(f"-> [ADB LDPlayer {ser}] Phát hiện bảng CHUẨN BỊ -> Tap ngầm ({tx}, {ty})!")
+            stop_event.wait(0.85)
+
+    def _cast_skill_combo(self, keys=("1", "2", "3", "4", "5"), step_delay=0.45, post_wait=3.0):
+        """Bấm tuần tự bộ kỹ năng rồi đợi vài giây."""
+        for k in keys:
+            self.check_hotkeys()
+            self.press_key(k, hold=0.08, delay=step_delay)
+        if post_wait > 0:
+            self._sleep_hotkeys(post_wait)
+
+    def run_cay_clone_vang_ld_session(self, total_turns=1, ld_count=1):
+        """
+        Chạy chuỗi `total_turns` lượt Đại Tế Ác Hóa kéo `ld_count` tab LDPlayer:
+        - Mỗi lượt: Mở Đại Tế Ác Hóa (Ghép Định Hướng) -> KHIÊU CHIẾN (1215, 721) -> PC & LDPlayer cùng bấm Chuẩn Bị.
+        - Trong ải: Bãi 1 (F + 1,1,2,2), Bãi 2 (F + 3,3,4,4,5,5), Boss (Tab + E, E + spam 1..4).
+        - Xong Boss: Tắt Bảng Thưởng / Rank -> Thoát về Sảnh Chính (reload_current_char_to_lobby) rồi lặp lại lượt tiếp theo.
+        """
+        total_turns = max(1, int(total_turns))
+        ld_count = max(1, min(3, int(ld_count)))
+        self.log(f"\n=== [CÀY CLONE VÀNG + LDPLAYER ({total_turns} lượt | {ld_count} tab LD)] ===")
+
+        stop_ld = threading.Event()
+        ld_thread = threading.Thread(target=self._ldplayer_auto_ready_loop, args=(stop_ld, ld_count), daemon=True)
+        ld_thread.start()
+
+        try:
+            for turn_idx in range(1, total_turns + 1):
+                self.check_hotkeys()
+                self.log(f"\n--- [ĐẠI TẾ ÁC HÓA + LDPLAYER: LƯỢT {turn_idx}/{total_turns}] ---")
+
+                # Mở ải -> Ghép Định Hướng -> bấm KHIÊU CHIẾN (1215, 721) -> Chuẩn Bị cùng LDPlayer
+                self.log(f"-> [Lượt {turn_idx}/{total_turns}] Mở Đại Tế Ác Hóa -> Bấm [KHIÊU CHIẾN] (1215, 721)...")
+                self._open_dai_te_ac_hoa_team()
+                self._sleep_hotkeys(0.6)
+                self.click_coord("btn_khieu_chien_dinh_huong", delay=0.8, move_wait=0.22)
+                self.handle_ready_after_matchmaking(require_4_bots=False)
+
+                if not self.wait_for_dungeon_entered(
+                    stage_label=f"Đại Tế Ác Hóa (Lượt {turn_idx}/{total_turns})",
+                    min_wait=1.5, timeout=45.0, post_buffer=0.5
+                ):
+                    self.log("-> [Hủy lượt] Chưa vào được ải Đại Tế Ác Hóa -> Thoát phòng chờ an toàn!")
+                    self._exit_match_lobby_safely()
+                    return False
+
+                # Bãi 1: F x2 -> đợi 1.25s -> Tab -> 1 1 2 2 -> đợi 3s -> bấm thêm F 1 lần
+                self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 1 - Cột lửa 1")
+                self.log("-> Bấm [F] x2 kích hoạt cột lửa (Bãi 1) -> Đợi 1.25s -> [Tab] -> Combo 1, 1, 2, 2...")
+                self.press_key("f", hold=0.12, delay=0.20)
+                self.press_key("f", hold=0.12, delay=1.25)
+                self.press_key("tab", hold=0.08, delay=0.25)
+                self._cast_skill_combo(("1", "1", "2", "2"), step_delay=0.45, post_wait=3.0)
+                self.log("-> Bấm thêm [F] lần cuối ở Bãi 1...")
+                self.press_key("f", hold=0.12, delay=0.35)
+
+                # Bãi 2: Shift -> V -> W+A+Shift -> F x2 -> đợi 1.25s -> Tab -> 3 3 4 4 5 5 -> đợi 3s -> bấm thêm F 1 lần
+                self.log("-> Nhấp nhẹ [Shift] -> Bấm [V] căn cam tới Bãi 2...")
+                self.press_key("shift", hold=0.10, delay=0.25)
+                self.press_key("v", hold=0.15, delay=1.0)
+                self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 2 - Cột lửa 2", steer_at=(2.0, "a", 0.25))
+                self.log("-> Bấm [F] x2 kích hoạt cột lửa (Bãi 2) -> Đợi 1.25s -> [Tab] -> Combo 3, 3, 4, 4, 5, 5...")
+                self.press_key("f", hold=0.12, delay=0.20)
+                self.press_key("f", hold=0.12, delay=1.25)
+                self.press_key("tab", hold=0.08, delay=0.25)
+                self._cast_skill_combo(("3", "3", "4", "4", "5", "5"), step_delay=0.40, post_wait=3.0)
+                self.log("-> Bấm thêm [F] lần cuối ở Bãi 2...")
+                self.press_key("f", hold=0.12, delay=0.35)
+
+                # Boss cuối: Bấm V 3 lần + đợi 2.0s cho cam quay hẳn về Boss -> W 6.0s -> Tab -> E, E -> spam 1..4
+                self.log("-> Bấm [V] x3 & đợi 2.0s cho cam quay hẳn về hướng Boss cuối...")
+                self.press_key("v", hold=0.12, delay=0.45)
+                self.press_key("v", hold=0.12, delay=0.45)
+                self.press_key("v", hold=0.12, delay=2.0)
+                self.log("-> Đi thẳng [W] 6.0s + nhấp nhẹ [Shift] tới Boss cuối...")
+                pydirectinput.keyDown("w")
+                time.sleep(0.12)
+                pydirectinput.keyDown("shift")
+                time.sleep(0.10)
+                pydirectinput.keyUp("shift")
+                try:
+                    self._sleep_hotkeys(5.8)
+                finally:
+                    self.release_movement_keys()
+                    time.sleep(0.15)
+
+                self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> E, E -> Spam 1, 2, 3, 4...")
+                self.press_key("tab", hold=0.08, delay=0.30)
+                self.press_key("e", hold=0.08, delay=1.20)
+                self.press_key("e", hold=0.08, delay=0.80)
+
+                t_wait = time.time()
+                crystal_seen = False
+                already_in_lobby = False
+                boss_keys = ("1", "2", "3", "4")
+                bk_idx = 0
+                while time.time() - t_wait < 300.0:
+                    self.check_hotkeys()
+                    found_rew, sc_rew, matched_rew = self.is_dungeon_reward_open(threshold=0.66)
+                    if not found_rew:
+                        ok_tg, sc_tg = self._match_gray_multiscale("reward_thoi_gian", (450, 180, 1150, 620), threshold=0.62)
+                        ok_pt, sc_pt = self._match_gray_multiscale("reward_phan_thuong", (450, 180, 1150, 620), threshold=0.62)
+                        if ok_tg or ok_pt:
+                            found_rew = True
+                            sc_rew = max(sc_tg, sc_pt)
+                            matched_rew = "reward_wide"
+                    if found_rew:
+                        self.log(f"-> [OK] Phát hiện Bảng Thưởng ({matched_rew}, score={sc_rew:.2f}) -> Ngừng combo & Tắt (1095, 735)!")
+                        self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt bảng thưởng")
+                        if self.is_dungeon_reward_open(threshold=0.66)[0]:
+                            self.click(1095, 735, delay=0.6, move_wait=0.20, label="Tắt hẳn bảng thưởng")
+                        self._sleep_hotkeys(0.8)
+                        break
+
+                    ok_crys, sc_crys = self.is_crystal_pillar_open(threshold=0.65)
+                    if ok_crys:
+                        self.log(f"-> [Mắt Thần Cột Thủy Tinh] Phát hiện Cột Thủy Tinh (score={sc_crys:.2f})!")
+                        crystal_seen = True
+                        break
+
+                    rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
+                    if rev_open:
+                        self.log(f"-> [HỒI SINH] Bị Boss đánh bại (score={r_sc:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
+                        self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                        continue
+
+                    if (time.time() - t_wait) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+                        self.log("-> [OK] Đã tự về Sảnh Chính!")
+                        already_in_lobby = True
+                        break
+
+                    # Màn hình Rank SSS / Bảng Thưởng làm ẩn HUD ải -> ngừng combo & bấm tắt (1095, 735)
+                    if (time.time() - t_wait) >= 4.0 and not self.is_dungeon_hud_open(threshold=0.55)[0]:
+                        self._sleep_hotkeys(0.45)
+                        if (
+                            not self.is_dungeon_hud_open(threshold=0.55)[0]
+                            and not self.is_revive_popup_open(threshold=0.62)[0]
+                            and not self.is_lobby_loaded(threshold=0.62)[0]
+                            and not self.is_crystal_pillar_open(threshold=0.65)[0]
+                        ):
+                            self.log("-> [Mắt Thần Rank/Thưởng] Màn hình chiến thắng/thưởng đã hiện -> Ngừng combo & Tắt (1095, 735)!")
+                            self.click(1095, 735, delay=0.9, move_wait=0.20, label="Tắt Rank/Thưởng")
+                            if not self.is_crystal_pillar_open(threshold=0.65)[0] and not self.is_dungeon_hud_open(threshold=0.55)[0]:
+                                self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt hẳn bảng thưởng")
+                            self._sleep_hotkeys(0.8)
+                            break
+
+                    self.press_key(boss_keys[bk_idx % len(boss_keys)], hold=0.07, delay=0.35)
+                    bk_idx += 1
+
+                if already_in_lobby:
+                    continue
+                if crystal_seen:
+                    self.press_key("c", hold=0.12, delay=0.8)
+                    self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+                else:
+                    self.reload_current_char_to_lobby(use_smart_vision=True)
+            return True
+        finally:
+            stop_ld.set()
+            ld_thread.join(timeout=2.0)
 
     def is_ngoai_o_tokkri_quest_active(self, threshold=0.60):
         """Nhận diện dòng nhiệm vụ [Thăm Dò Thảo Nguyên / Doanh Trại của Tokkri] bên trái."""
@@ -4766,8 +5025,11 @@ class AutoSeriaV2App:
             "gui_ban_vang": tk.BooleanVar(value=False),
             "mua_giay_phep": tk.BooleanVar(value=False),
             "cay_clone_vang": tk.BooleanVar(value=False),
+            "cay_clone_vang_ld": tk.BooleanVar(value=False),
         }
         self.cay_clone_vang_times_var = tk.IntVar(value=1)
+        self.cay_clone_vang_ld_times_var = tk.IntVar(value=1)
+        self.cay_clone_vang_ld_count_var = tk.IntVar(value=1)
 
         self.test_slot_var = tk.IntVar(value=2)
 
@@ -5042,6 +5304,14 @@ class AutoSeriaV2App:
         ttk.Label(row_gold, text="   Số lần chạy:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(10, 4))
         ttk.Spinbox(row_gold, from_=1, to=20, textvariable=self.cay_clone_vang_times_var, width=4).pack(side="left")
 
+        row_gold_ld = ttk.Frame(daily_card)
+        row_gold_ld.pack(fill="x", padx=14, pady=6)
+        ttk.Checkbutton(row_gold_ld, text="13. Cày Clone Vàng + LDPlayer (Đại Tế Ác Hóa)", variable=self.daily_opts["cay_clone_vang_ld"]).pack(side="left")
+        ttk.Label(row_gold_ld, text="   Số lần chạy:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(10, 4))
+        ttk.Spinbox(row_gold_ld, from_=1, to=50, textvariable=self.cay_clone_vang_ld_times_var, width=4).pack(side="left")
+        ttk.Label(row_gold_ld, text="   Số tab LD:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(10, 4))
+        ttk.Spinbox(row_gold_ld, from_=1, to=3, textvariable=self.cay_clone_vang_ld_count_var, width=3).pack(side="left")
+
         tk.Label(
             daily_card,
             text="[Ghi chú]: Khi bật cột 'Daily' ở Tab 1, tool sẽ tự động chạy toàn bộ các mục được tích ở trên.",
@@ -5283,7 +5553,11 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.2.8 (Mới nhất)\n"
+            "★ Bản v1.2.9 (Mới nhất)\n"
+            "• Thêm mục [13. Cày Clone Vàng + LDPlayer (Đại Tế Ác Hóa)]: Luồng ADB ngầm tự quét & bấm CHUẨN BỊ trên 1-3 tab LDPlayer (không chiếm chuột/phím), tự bấm KHIÊU CHIẾN (Ghép định hướng) & x2 quà, combo từng bãi quái/Boss và thoát sảnh lặp lại.\n"
+            "• Tối ưu Cõi Hư Không (Boss 1 -> Boss 2): Bấm Shift x2 trước khi chạy chặng 10.0s (W -> W+D 1.75s -> thả D).\n"
+            "• Tối ưu Cõi Hư Không (Bước 16): Đứng yên chờ sau [P Bỏ qua] và định kỳ bấm W 2.0s mỗi 10.0s.\n\n"
+            "★ Bản v1.2.8\n"
             "• Thêm tùy chọn [⚔️ Tự đánh Boss (CP/Ngục)]: Bấm Tab khóa mục tiêu -> chạy combo E,E,1,1,2,2,3,3,4,4 (cách 2s) tại Chinh Phạt & Ngục Tối.\n"
             "• Khắc phục chuột Hyper-V VM (_move_cursor_exact) & tap 2 lần tắt Bảng Thưởng (cách 2s) tránh kẹt Cột Thủy Tinh.\n"
             "• Bảo lưu nút thử nghiệm [🌱 Test 50 Clone] & bỏ chức năng đọc Pin.\n\n"
@@ -5374,6 +5648,8 @@ class AutoSeriaV2App:
             "cam_sign": getattr(self.engine, "cam_sign", 1),
             "cam_use_rel": getattr(self.engine, "cam_use_rel", False),
             "cay_clone_vang_times": self._safe_int(self.cay_clone_vang_times_var, 1),
+            "cay_clone_vang_ld_times": self._safe_int(self.cay_clone_vang_ld_times_var, 1),
+            "cay_clone_vang_ld_count": self._safe_int(self.cay_clone_vang_ld_count_var, 1),
             "slots": {},
             "box_key_slots": {},
             "daily_opts": {k: v.get() for k, v in self.daily_opts.items()},
@@ -5435,6 +5711,8 @@ class AutoSeriaV2App:
             self.engine.cam_sign = int(data.get("cam_sign", 1))
             self.engine.cam_use_rel = bool(data.get("cam_use_rel", False))
             self.cay_clone_vang_times_var.set(data.get("cay_clone_vang_times", 1))
+            self.cay_clone_vang_ld_times_var.set(data.get("cay_clone_vang_ld_times", 1))
+            self.cay_clone_vang_ld_count_var.set(data.get("cay_clone_vang_ld_count", 1))
             slots = data.get("slots", {})
             for s_str, cfg in slots.items():
                 try:
@@ -5858,6 +6136,10 @@ class AutoSeriaV2App:
                 g_times = max(1, self._safe_int(self.cay_clone_vang_times_var, 1))
                 s_num = self._safe_int(self.test_slot_var, 1)
                 self._run_stage_turns(f"Slot {s_num}", "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once)
+            if self.daily_opts.get("cay_clone_vang_ld", None) and self.daily_opts["cay_clone_vang_ld"].get():
+                ld_times = max(1, self._safe_int(self.cay_clone_vang_ld_times_var, 1))
+                ld_cnt = max(1, min(3, self._safe_int(self.cay_clone_vang_ld_count_var, 1)))
+                self.engine.run_cay_clone_vang_ld_session(total_turns=ld_times, ld_count=ld_cnt)
         self._run_in_worker(_do_daily, "Test Daily")
 
     def _run_stage_turns(self, slot_label, stage_label, total_turns, run_once_fn):
@@ -5981,6 +6263,11 @@ class AutoSeriaV2App:
                 if self.engine.is_running:
                     g_times = max(1, self._safe_int(self.cay_clone_vang_times_var, 1))
                     self._run_stage_turns(slot_label, "Cày Clone Vàng", g_times, self.engine.run_cay_clone_vang_once)
+            if self.daily_opts.get("cay_clone_vang_ld", None) and self.daily_opts["cay_clone_vang_ld"].get():
+                if self.engine.is_running:
+                    ld_times = max(1, self._safe_int(self.cay_clone_vang_ld_times_var, 1))
+                    ld_cnt = max(1, min(3, self._safe_int(self.cay_clone_vang_ld_count_var, 1)))
+                    self.engine.run_cay_clone_vang_ld_session(total_turns=ld_times, ld_count=ld_cnt)
 
     def _execute_character_plan(self, slot_label, cfg, slot_num=None):
         """Thực thi toàn bộ tác vụ đã bật cho 1 nhân vật: Chinh Phạt, Ngục Tối, Cõi Hư Không, Daily (dùng cho Chạy NV Hiện Tại)."""
