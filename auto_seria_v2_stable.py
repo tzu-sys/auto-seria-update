@@ -3732,33 +3732,35 @@ class SeriaEngineV2:
                 self.press_key("f", hold=0.12, delay=1.25)
                 self.press_key("tab", hold=0.08, delay=0.25)
                 self._cast_skill_combo(("3", "4", "5"), step_delay=0.40, post_wait=3.0)
-                self.log("-> Bấm thêm [F] lần cuối ở Bãi 2...")
-                self.press_key("f", hold=0.12, delay=0.35)
+                self.log("-> Bấm thêm [F] lần cuối ở Bãi 2 -> Đợi 2.0s trước khi bấm [V]...")
+                self.press_key("f", hold=0.12, delay=2.0)
 
-                # Boss cuối: Bấm V 3 lần + đợi 2.0s cho cam quay hẳn về Boss -> W 4.0s -> Tab -> E, E -> spam 1..4
-                self.log("-> Bấm [V] x3 & đợi 2.0s cho cam quay hẳn về hướng Boss cuối...")
-                self.press_key("v", hold=0.12, delay=0.45)
-                self.press_key("v", hold=0.12, delay=0.45)
-                self.press_key("v", hold=0.12, delay=2.0)
-                self.log("-> Đi thẳng [W] 4.0s + nhấp nhẹ [Shift] tới Boss cuối...")
+                # Boss cuối: Bấm V liên tục lúc chuẩn bị + vừa chạy W 4.0s vừa tap V liên tục -> Tab -> Spam E, 1..5, V
+                self.log("-> Bấm [V] liên tục căn cam về hướng Boss cuối...")
+                for _ in range(3):
+                    self.press_key("v", hold=0.10, delay=0.35)
+                self.log("-> Vừa chạy thẳng [W] 4.0s (nhấp Shift) vừa bấm [V] liên tục tới Boss cuối...")
                 pydirectinput.keyDown("w")
-                time.sleep(0.12)
+                time.sleep(0.10)
                 pydirectinput.keyDown("shift")
                 time.sleep(0.10)
                 pydirectinput.keyUp("shift")
+                t_run_boss = time.time()
                 try:
-                    self._sleep_hotkeys(3.8)
+                    while time.time() - t_run_boss < 3.8:
+                        self.check_hotkeys()
+                        self.press_key("v", hold=0.08, delay=0.35)
                 finally:
                     self.release_movement_keys()
                     time.sleep(0.15)
 
-                self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> Spam liên tục E, 1, 2, 3, 4, 5 không chờ...")
+                self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> Spam liên tục E, 1, 2, 3, 4, 5, V đến khi hiện Bảng Thưởng...")
                 self.press_key("tab", hold=0.08, delay=0.15)
 
                 t_wait = time.time()
                 reward_closed = False
                 already_in_lobby = False
-                boss_keys = ("e", "1", "2", "3", "4", "5")
+                boss_keys = ("e", "1", "2", "3", "4", "5", "v")
                 bk_idx = 0
                 while time.time() - t_wait < 300.0:
                     self.check_hotkeys()
@@ -5548,7 +5550,10 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.0 (Mới nhất)\n"
+            "★ Bản v1.3.1 (Mới nhất)\n"
+            "• Mục [13. Cày Clone Vàng + LDPlayer]: Sau khi bấm [F] lần cuối ở Bãi 2, đợi 2.0s rồi bấm [V] liên tục.\n"
+            "• Vừa chạy thẳng [W] 4.0s tới Boss cuối vừa tap [V] liên tục, và khi vào combo Boss cuối spam E, 1, 2, 3, 4, 5, V liên tục cho đến khi hiện Bảng Phần Thưởng.\n\n"
+            "★ Bản v1.3.0\n"
             "• Tối ưu mục [13. Cày Clone Vàng + LDPlayer]: Bãi 2 combo 3, 4, 5 -> đi thẳng W 4.0s tới Boss cuối -> spam liên tục không chờ E, 1, 2, 3, 4, 5 cho tới khi hiện Bảng Thưởng.\n"
             "• Chống thoát ải nhầm: Chỉ thoát ải sau khi phát hiện Bảng Thưởng và tap tắt (1095, 735) 2 lần từ từ (cách nhau 2.0s).\n"
             "• Chống kẹt Cột Thủy Tinh: Tự nhận diện 3 lựa chọn Cột Thủy Tinh trong reload_current_char_to_lobby để bấm [C] Thoát Phó Bản về Sảnh.\n\n"

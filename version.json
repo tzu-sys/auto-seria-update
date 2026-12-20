@@ -1,7 +1,7 @@
 {
-  "version": "1.3.0",
-  "updated_at": "2026-12-19",
-  "changelog": "Tối ưu mục 13 (Cày Clone Vàng + LDPlayer): Bãi 2 combo 3,4,5; W 4.0s tới Boss cuối; spam liên tục E,1,2,3,4,5 không chờ; chỉ thoát ải sau khi phát hiện & tắt Bảng Thưởng (1095, 735) x2 từ từ (2.0s); tự bấm C Thoát Phó Bản nếu bị hút vào Cột Thủy Tinh.",
+  "version": "1.3.1",
+  "updated_at": "2026-12-20",
+  "changelog": "Cập nhật mục 13 (Cày Clone Vàng + LDPlayer): sau khi bấm F lần cuối ở Bãi 2 đợi 2.0s rồi bấm V liên tục; vừa chạy W 4.0s tới Boss cuối vừa bấm V liên tục; khi combo Boss cuối spam E,1,2,3,4,5,V liên tục đến khi hiện Bảng Thưởng.",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"
