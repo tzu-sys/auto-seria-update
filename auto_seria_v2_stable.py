@@ -100,7 +100,7 @@ COORDS = {
     "btn_khieu_chien_nhom": (963, 739),    # Nút Khiêu Chiến Nhóm Ngục Tối
 
     # --- Cày Clone Vàng (Thánh Đường Băng -> Đại Tế Ác Hóa) ---
-    "thanh_duong_bang": (142, 547),        # Thẻ Thánh Đường Băng trong Thám Hiểm
+    "thanh_duong_bang": (142, 526),        # Thẻ Thánh Đường Băng trong Thám Hiểm
     "dai_te_ac_hoa": (405, 479),           # Thẻ Đại Tế Ác Hóa
     "khieu_chien_nhom_dai_te": (799, 581), # Nút Khiêu Chiến Nhóm Đại Tế Ác Hóa
     "btn_khieu_chien_dinh_huong": (1215, 721), # Nút KHIÊU CHIẾN đỏ trong màn Ghép Định Hướng
@@ -1582,15 +1582,17 @@ class SeriaEngineV2:
             self.log("-> [Thử lại] Bảng Chuẩn Bị vẫn đang hiện -> Bấm bổ sung [CHUẨN BỊ] (866, 615)!")
             self.click(rx, ry, delay=0.8, move_wait=0.22, label="Bấm lại Chuẩn Bị")
 
-    def _exit_match_lobby_safely(self):
-        """Thoát phòng chờ về Sảnh Chính an toàn: ESC 1 lần -> kiểm tra Sảnh, chỉ ESC lần 2 nếu chưa về Sảnh."""
-        if self.is_lobby_loaded(threshold=0.62)[0]:
-            return
-        self.press_esc(delay=1.2)
-        self.check_and_close_popups(max_passes=1)
-        if self.is_lobby_loaded(threshold=0.62)[0]:
-            return
-        self.press_esc(delay=1.2)
+    def _exit_match_lobby_safely(self, max_esc=4):
+        """Thoát phòng chờ / menu sâu về Sảnh Chính an toàn: ESC từng bước (tối đa 4 lần), dừng ngay khi thấy Sảnh."""
+        for _ in range(max_esc):
+            self.check_hotkeys()
+            if self.is_lobby_loaded(threshold=0.62)[0]:
+                return True
+            self.press_esc(delay=1.2)
+            self.check_and_close_popups(max_passes=1)
+            if self.is_lobby_loaded(threshold=0.62)[0]:
+                return True
+        return self.is_lobby_loaded(threshold=0.62)[0]
 
     def handle_ready_after_matchmaking(self, require_4_bots=True):
         """
@@ -1781,8 +1783,9 @@ class SeriaEngineV2:
     def _open_dai_te_ac_hoa_team(self):
         if not self._open_battle_menu_via_tab():
             return
-        self.click_coord("tab_tham_hiem", delay=1.1, move_wait=0.24)
-        self.click_coord("thanh_duong_bang", delay=1.0, move_wait=0.24)
+        self.click_coord("tab_tham_hiem", delay=1.4, move_wait=0.25)
+        self.click_coord("thanh_duong_bang", delay=0.5, move_wait=0.25)
+        self.click_coord("thanh_duong_bang", delay=1.0, move_wait=0.25)
         self.click_coord("dai_te_ac_hoa", delay=1.0, move_wait=0.24)
         self.click_coord("btn_nhan_doi_qua", delay=0.9, move_wait=0.22)
         self.click_coord("khieu_chien_nhom_dai_te", delay=1.3, move_wait=0.25)
@@ -2909,10 +2912,10 @@ class SeriaEngineV2:
                     return True
             return False
 
-        # 0. Bấm Shift 2 lần trước khi di chuyển vào Boss 2
-        self.log("-> [Sau Boss 1] Bấm [Shift] 2 lần trước khi di chuyển vào Boss 2...")
-        self.press_key("shift", hold=0.10, delay=0.25)
-        self.press_key("shift", hold=0.10, delay=0.25)
+        # 0. Bấm Shift 4 lần trước khi di chuyển vào Boss 2
+        self.log("-> [Sau Boss 1] Bấm [Shift] 4 lần trước khi di chuyển vào Boss 2...")
+        for _ in range(4):
+            self.press_key("shift", hold=0.10, delay=0.25)
 
         # 1. Chặng 10s: 0-7s W (+ tap nhẹ Shift) -> 7-8.75s W+D (1.75s) -> 8.75-10s thả D vẫn giữ W
         self.log(f"-> [Sau Boss 1] Chạy {sprint_seconds:.1f}s (0-7s W + tap Shift -> 7-8.75s W+D -> 8.75-10s giữ W)...")
@@ -3175,12 +3178,13 @@ class SeriaEngineV2:
 
     def is_dungeon_reward_open(self, threshold=0.72):
         """
-        Nhận diện bằng hình ảnh bảng nhận thưởng cuối ải (Chinh Phạt / Ngục Tối)
-        qua 2 cụm chữ cố định: 'Thời gian lần này' & 'Phần thưởng'.
+        Nhận diện bằng hình ảnh màn hình kết thúc ải / bảng nhận thưởng
+        qua 3 dấu hiệu cố định: 'Thời gian lần này', 'Phần thưởng' & nút 'Tố cáo' (góc dưới phải).
         """
         checks = [
             ("reward_thoi_gian", (780, 275, 1000, 370)),
             ("reward_phan_thuong", (780, 405, 990, 500)),
+            ("rank_to_cao", (1235, 640, 1365, 765)),
         ]
         for tpl_name, bbox in checks:
             tpl = self.templates.get(tpl_name)
@@ -3424,16 +3428,14 @@ class SeriaEngineV2:
             return True, sc4
         return False, max(sc1, sc2, sc3, sc4)
 
-    def _sprint_until_cam_ung_f(self, max_seconds=3.5, label="Chạy tới cột lửa", steer_at=None):
-        """Giữ W + nhấp nhẹ Shift chạy nhanh tới cột lửa; dừng ngay nếu Mắt Thần thấy [Cảm Ứng F]."""
+    def _sprint_until_cam_ung_f(self, max_seconds=3.5, label="Chạy tới cột lửa", steer_at=None, shift_delay=0.12):
+        """Giữ W rồi nhấp nhẹ Shift (theo `shift_delay` giây hoặc danh sách mốc giây) chạy tới cột lửa; dừng ngay nếu thấy [Cảm Ứng F]."""
         self.check_hotkeys()
         self.force_foreground()
-        self.log(f"-> [{label}] Giữ [W] + nhấp nhẹ [Shift] (tối đa {max_seconds:.1f}s, tự dừng khi thấy [Cảm Ứng F])...")
+        shift_times = list(shift_delay) if isinstance(shift_delay, (tuple, list)) else [shift_delay]
+        shift_done = [False] * len(shift_times)
+        self.log(f"-> [{label}] Đi [W] (nhấp [Shift] tại {shift_times}s, tối đa {max_seconds:.1f}s, tự dừng khi thấy [Cảm Ứng F])...")
         pydirectinput.keyDown("w")
-        time.sleep(0.12)
-        pydirectinput.keyDown("shift")
-        time.sleep(0.10)
-        pydirectinput.keyUp("shift")
         t0 = time.time()
         last_scan = 0.0
         steered = False
@@ -3442,6 +3444,12 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 now = time.time()
                 elapsed = now - t0
+                for idx_s, sd in enumerate(shift_times):
+                    if not shift_done[idx_s] and elapsed >= sd:
+                        shift_done[idx_s] = True
+                        pydirectinput.keyDown("shift")
+                        time.sleep(0.10)
+                        pydirectinput.keyUp("shift")
                 if steer_at and not steered and elapsed >= steer_at[0]:
                     steered = True
                     _, s_key, s_dur = steer_at
@@ -3697,59 +3705,40 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 self.log(f"\n--- [ĐẠI TẾ ÁC HÓA + LDPLAYER: LƯỢT {turn_idx}/{total_turns}] ---")
 
-                # Mở ải -> Ghép Định Hướng -> bấm KHIÊU CHIẾN (1215, 721) -> Chuẩn Bị cùng LDPlayer
-                self.log(f"-> [Lượt {turn_idx}/{total_turns}] Mở Đại Tế Ác Hóa -> Bấm [KHIÊU CHIẾN] (1215, 721)...")
-                self._open_dai_te_ac_hoa_team()
-                self._sleep_hotkeys(0.6)
-                self.click_coord("btn_khieu_chien_dinh_huong", delay=0.8, move_wait=0.22)
-                self.handle_ready_after_matchmaking(require_4_bots=False)
+                # Mở ải -> Ghép Định Hướng -> bấm KHIÊU CHIẾN (1215, 721) -> Chuẩn Bị cùng LDPlayer (thử lại tối đa 2 lần nếu chệch menu)
+                entered = False
+                for enter_try in range(1, 4):
+                    self.check_hotkeys()
+                    self.log(f"-> [Lượt {turn_idx}/{total_turns}] Mở Đại Tế Ác Hóa (lần {enter_try}/3) -> Bấm [KHIÊU CHIẾN] (1215, 721)...")
+                    self._open_dai_te_ac_hoa_team()
+                    self._sleep_hotkeys(0.6)
+                    self.click_coord("btn_khieu_chien_dinh_huong", delay=0.8, move_wait=0.22)
+                    self.handle_ready_after_matchmaking(require_4_bots=False)
 
-                if not self.wait_for_dungeon_entered(
-                    stage_label=f"Đại Tế Ác Hóa (Lượt {turn_idx}/{total_turns})",
-                    min_wait=1.5, timeout=45.0, post_buffer=0.5
-                ):
-                    self.log("-> [Hủy lượt] Chưa vào được ải Đại Tế Ác Hóa -> Thoát phòng chờ an toàn!")
+                    if self.wait_for_dungeon_entered(
+                        stage_label=f"Đại Tế Ác Hóa (Lượt {turn_idx}/{total_turns})",
+                        min_wait=1.5, timeout=45.0, post_buffer=0.5
+                    ):
+                        entered = True
+                        break
+                    self.log(f"-> [Thử lại {enter_try}/3] Chưa vào được ải Đại Tế Ác Hóa -> Thoát về sảnh & mở lại...")
                     self._exit_match_lobby_safely()
+                    self._sleep_hotkeys(1.2)
+
+                if not entered:
+                    self.log("-> [Hủy lượt] Đã thử 3 lần chưa vào được ải Đại Tế Ác Hóa -> Dừng!")
                     return False
 
-                # Bãi 1: F x2 -> đợi 1.25s -> Tab -> 1 1 2 2 -> đợi 3s -> bấm thêm F 1 lần
-                self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 1 - Cột lửa 1")
-                self.log("-> Bấm [F] x2 kích hoạt cột lửa (Bãi 1) -> Đợi 1.25s -> [Tab] -> Combo 1, 1, 2, 2...")
-                self.press_key("f", hold=0.12, delay=0.20)
-                self.press_key("f", hold=0.12, delay=1.25)
-                self.press_key("tab", hold=0.08, delay=0.25)
-                self._cast_skill_combo(("1", "1", "2", "2"), step_delay=0.45, post_wait=3.0)
-                self.log("-> Bấm thêm [F] lần cuối ở Bãi 1...")
-                self.press_key("f", hold=0.12, delay=0.35)
-
-                # Bãi 2: Shift -> V -> W+A+Shift -> F x2 -> đợi 1.25s -> Tab -> 3 3 4 4 5 5 -> đợi 3s -> bấm thêm F 1 lần
-                self.log("-> Nhấp nhẹ [Shift] -> Bấm [V] căn cam tới Bãi 2...")
-                self.press_key("shift", hold=0.10, delay=0.25)
-                self.press_key("v", hold=0.15, delay=1.0)
-                self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 2 - Cột lửa 2", steer_at=(2.0, "a", 0.25))
-                self.log("-> Bấm [F] x2 kích hoạt cột lửa (Bãi 2) -> Đợi 1.25s -> [Tab] -> Combo 3, 4, 5...")
-                self.press_key("f", hold=0.12, delay=0.20)
-                self.press_key("f", hold=0.12, delay=1.25)
-                self.press_key("tab", hold=0.08, delay=0.25)
-                self._cast_skill_combo(("3", "4", "5"), step_delay=0.40, post_wait=3.0)
-                self.log("-> Bấm thêm [F] lần cuối ở Bãi 2 -> Đợi 2.0s trước khi bấm [V]...")
-                self.press_key("f", hold=0.12, delay=2.0)
-
-                # Boss cuối: Bấm V liên tục lúc chuẩn bị + vừa chạy W 4.0s vừa tap V liên tục -> Tab -> Spam E, 1..5, V
-                self.log("-> Bấm [V] liên tục căn cam về hướng Boss cuối...")
-                for _ in range(3):
-                    self.press_key("v", hold=0.10, delay=0.35)
-                self.log("-> Vừa chạy thẳng [W] 4.0s (nhấp Shift) vừa bấm [V] liên tục tới Boss cuối...")
+                # Chạy 1 mạch 32s từ vị trí xuất phát tới Boss: giữ W + bấm V & Shift liên tục (bỏ hết F & đứng đợi)
+                self.log("-> Chạy 1 mạch [W] 32.0s tới Boss (bấm [V] & [Shift] liên tục)...")
+                self.force_foreground()
                 pydirectinput.keyDown("w")
-                time.sleep(0.10)
-                pydirectinput.keyDown("shift")
-                time.sleep(0.10)
-                pydirectinput.keyUp("shift")
                 t_run_boss = time.time()
                 try:
-                    while time.time() - t_run_boss < 3.8:
+                    while time.time() - t_run_boss < 32.0:
                         self.check_hotkeys()
-                        self.press_key("v", hold=0.08, delay=0.35)
+                        self.press_key("shift", hold=0.08, delay=0.10)
+                        self.press_key("v", hold=0.08, delay=0.30)
                 finally:
                     self.release_movement_keys()
                     time.sleep(0.15)
@@ -5550,7 +5539,12 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.1 (Mới nhất)\n"
+            "★ Bản v1.3.2 (Mới nhất)\n"
+            "• Thêm Mắt Thần nhận diện [⚠️ Tố cáo] (rank_to_cao) ở góc dưới phải màn hình Rank, bắt kết thúc ải chính xác kể cả khi hết pin.\n"
+            "• Tối ưu mục [13. Cày Clone Vàng + LDPlayer]: Bỏ bấm F & đứng đợi, chạy 1 mạch [W] 32.0s + [V] & [Shift] liên tục tới Boss -> spam E, 1..5, V; sửa tọa độ Thánh Đường Băng (142, 526) x2 + tự thử lại 3 lần nếu trượt menu.\n"
+            "• Nâng cấp thoát phòng chờ an toàn (_exit_match_lobby_safely): ESC tối đa 4 lần & dừng ngay khi về Sảnh Chính.\n"
+            "• Cõi Hư Không (Boss 1 -> Boss 2): Bấm [Shift] 4 lần trước khi chạy.\n\n"
+            "★ Bản v1.3.1\n"
             "• Mục [13. Cày Clone Vàng + LDPlayer]: Sau khi bấm [F] lần cuối ở Bãi 2, đợi 2.0s rồi bấm [V] liên tục.\n"
             "• Vừa chạy thẳng [W] 4.0s tới Boss cuối vừa tap [V] liên tục, và khi vào combo Boss cuối spam E, 1, 2, 3, 4, 5, V liên tục cho đến khi hiện Bảng Phần Thưởng.\n\n"
             "★ Bản v1.3.0\n"
