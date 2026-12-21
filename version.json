@@ -1,7 +1,7 @@
 {
-  "version": "1.3.2",
+  "version": "1.3.3",
   "updated_at": "2026-12-21",
-  "changelog": "Thêm Mắt Thần nhận diện nút [Tố cáo] (rank_to_cao) bắt kết thúc ải kể cả khi hết pin; tối ưu mục 13 (Cày Clone Vàng + LDPlayer) chạy 1 mạch W 32s + V & Shift liên tục tới Boss, sửa tọa độ Thánh Đường Băng (142, 526) + retry 3 lần; nâng cấp _exit_match_lobby_safely ESC tối đa 4 lần; Cõi Boss 1->2 bấm Shift 4 lần.",
+  "changelog": "Sửa chạy lại lượt khi gặp Sổ Tay Trưởng Thành (cờ so_tay_detected_during_exit + đóng bằng ESC & X (1227,156), tích hợp vào mục 13); mục 13 chạy W 35s + chống kẹt đá mỗi 25s + retry khi quá 300s; Cõi Hư Không áp dụng Bước 4b mới (W+D 4s -> W+A 1.5s -> W 3.5s) và Boss 1->2 giữ W + Shift x4.",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"

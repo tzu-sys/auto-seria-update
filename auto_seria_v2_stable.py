@@ -218,6 +218,7 @@ class SeriaEngineV2:
         self.delay_multiplier = 1.0
         self.speed_mode = '⚖ Chuẩn (1.0x)'
         self.filter_bots_cp_nt = False  # False = CP & Ngục vào ngay không từ chối; Cõi luôn lọc 4 Bot
+        self.so_tay_detected_during_exit = False
         self.auto_skill_cp_nt = False   # True = Tự đánh skill (1,2,3,4,Q,V) khi chờ Boss ở CP & Ngục Tối
         self.cam_px_per_deg = 2.1
         self.cam_sign = 1
@@ -977,6 +978,11 @@ class SeriaEngineV2:
         """Nhận diện bảng [Sổ Tay Trưởng Thành] che Sảnh bằng White-Mask."""
         return self._match_white_mask_template("so_tay_truong_thanh", (230, 65, 620, 185), threshold=threshold)
 
+    def _close_so_tay_truong_thanh(self):
+        """Đóng bảng [Sổ Tay Trưởng Thành]: bấm ESC trước rồi tap nhẹ nút [X] (1227, 156)."""
+        self.press_esc(delay=0.7)
+        self.click(1227, 156, delay=0.5, move_wait=0.20, label="Tắt Sổ Tay Trưởng Thành (X)")
+
     def check_and_close_popups(self, max_passes=2):
         """Quét các tọa độ dấu [X] popup 2 lần liên tiếp ngay sau khi vào game thành công."""
         self.check_hotkeys()
@@ -992,8 +998,9 @@ class SeriaEngineV2:
 
             ok_book, sc_book = self.is_so_tay_truong_thanh_open(threshold=0.68)
             if ok_book:
-                self.log(f"[Popup Sảnh] Phát hiện [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> Bấm [ESC] tắt bảng!")
-                self.press_esc(delay=0.9)
+                self.so_tay_detected_during_exit = True
+                self.log(f"[Popup Sảnh] Phát hiện [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> Bấm [ESC] & tap [X] (1227, 156)!")
+                self._close_so_tay_truong_thanh()
                 closed_any = True
                 closed_this_pass = True
                 continue
@@ -2027,54 +2034,43 @@ class SeriaEngineV2:
             if steered_a:
                 pydirectinput.keyUp("a")
 
-            # Chặng 4b (2.0s -> 13.0s): Thả phím -> bấm nhẹ Shift 1 cái -> đợi 11.0s trước khi bật lại ván bay
+            # Chặng 4b: Thả phím -> bấm nhẹ Shift 1 cái -> W+D (4.0s) -> thả D -> W+A (1.5s) -> thả A đi thẳng W (3.5s) -> thẳng Bãi quái
             pydirectinput.keyUp("shift")
             pydirectinput.keyUp("w")
             time.sleep(0.05)
-            self.log("-> [Bước 4] Trước khi bo phải: Bấm nhẹ [Shift] 1 cái -> Đợi 11.0s...")
+            self.log("-> [Bước 4] Trước khi bo phải: Bấm nhẹ [Shift] 1 cái...")
             pydirectinput.keyDown("shift")
             time.sleep(0.1)
             pydirectinput.keyUp("shift")
 
-            while time.time() - t0 < 13.0:
-                self.check_hotkeys()
-                time.sleep(0.05)
-
-            # Chặng 4c (13.0s -> 16.0s): Giữ Shift 3.0s khởi động ván bay
-            self.log("-> [Bước 4] Giữ [Shift] 3.0s khởi động ván bay...")
-            pydirectinput.keyDown("shift")
-            while time.time() - t0 < 16.0:
-                self.check_hotkeys()
-                time.sleep(0.05)
-
-            # Chặng 4d (16.0s -> sprint_to_mob_seconds = 19.0s): Bo góc phải W + Shift + D (2.0s) -> bấm nhẹ Space (0.2s) -> đi thẳng thêm 0.8s đến hết 19.0s
-            self.log(f"-> [Bước 4] Bo góc phải [W + Shift + D] ({steer_d_seconds:.1f}s) -> bấm nhẹ [Space] -> chạy nốt đến hết {sprint_to_mob_seconds:.1f}s...")
+            self.log("-> [Bước 4b] W+D (4.0s) -> thả D -> W+A (1.5s) -> thả A đi thẳng W (3.5s) -> thẳng Bãi quái...")
             pydirectinput.keyDown("w")
             pydirectinput.keyDown("d")
-            steered_d = True
-            tapped_space = False
-            d_end = 16.0 + steer_d_seconds
-            space_end = d_end + 0.2
-            while time.time() - t0 < sprint_to_mob_seconds:
-                self.check_hotkeys()
-                elapsed = time.time() - t0
-                if elapsed >= d_end and steered_d:
-                    pydirectinput.keyUp("d")
-                    steered_d = False
-                if d_end <= elapsed < space_end and not tapped_space:
-                    pydirectinput.keyDown("space")
-                    tapped_space = True
-                elif elapsed >= space_end and tapped_space:
-                    pydirectinput.keyUp("space")
-                    tapped_space = False
-                time.sleep(0.05)
+            try:
+                t_wd = time.time()
+                while time.time() - t_wd < 4.0:
+                    self.check_hotkeys()
+                    time.sleep(0.05)
+            finally:
+                pydirectinput.keyUp("d")
+            pydirectinput.keyDown("a")
+            try:
+                t_wa = time.time()
+                while time.time() - t_wa < 1.5:
+                    self.check_hotkeys()
+                    time.sleep(0.05)
+            finally:
+                pydirectinput.keyUp("a")
+            try:
+                t_w_extra = time.time()
+                while time.time() - t_w_extra < 3.5:
+                    self.check_hotkeys()
+                    time.sleep(0.05)
+            finally:
+                pydirectinput.keyUp("w")
         finally:
             self.release_movement_keys()
             time.sleep(0.2)
-
-        # 3b. Bấm Shift 1 cái để ngắt ván sau khi tới bãi quái
-        self.log("-> Bấm phím [Shift] 1 cái ngắt ván...")
-        self.press_key('shift', hold=0.1, delay=0.3)
 
         # 4. Khi đã tới bãi quái: Dừng lại đợi 7.5s cho Bot clear quái
         self.log(f"-> Đã tới bãi quái: Dừng lại đợi {wait_mob_seconds:.1f}s cho Bot dọn quái & ổn định...")
@@ -2356,7 +2352,7 @@ class SeriaEngineV2:
         self.log(f"[!] Hết {timeout:.0f}s quét HUD đầu ải {stage_label} (chưa vào được ải).")
         return False
 
-    def run_coi_hu_khong_once(self, use_victory_detect=True, use_new_jalm_route=False):
+    def run_coi_hu_khong_once(self, use_victory_detect=True, use_new_jalm_route=False, spam_space_4b=False):
         """
         Quy trình đầy đủ đi 1 ải Cõi Hư Không (Khe Nứt) ghép với Bot 4 người:
         1. Mở sảnh và ghép cặp lọc Bot 4 người (cơ chế chống văng giống Chinh Phạt & Ngục Tối)
@@ -2366,6 +2362,13 @@ class SeriaEngineV2:
         5. Thực hiện toàn bộ lộ trình di chuyển sang Boss 2 (Bước 10 -> Bước 15)
         6. Chờ Bot hạ Boss 2 (nhận diện bảng CHIẾN THẮNG nếu bật, hoặc đợi 40.0s) -> Thoát về Sảnh Chính
         """
+        self._test_spam_space_4b = bool(spam_space_4b)
+        try:
+            return self._run_coi_hu_khong_once_impl(use_victory_detect=use_victory_detect, use_new_jalm_route=use_new_jalm_route)
+        finally:
+            self._test_spam_space_4b = False
+
+    def _run_coi_hu_khong_once_impl(self, use_victory_detect=True, use_new_jalm_route=False):
         mode_tag = " [FULL MẮT THẦN]" if use_victory_detect else ""
         self.log(f"\n=== [ĐI ẢI CÕI HƯ KHÔNG (KHE NỨT): GHÉP VỚI BOT 4 NGƯỜI{mode_tag}] ===")
         if not self._matchmake_stage_with_reset("Cõi Hư Không", self.open_coi_hu_khong_team, match_btn="btn_ghep_cap_nhanh_khe"):
@@ -2912,21 +2915,22 @@ class SeriaEngineV2:
                     return True
             return False
 
-        # 0. Bấm Shift 4 lần trước khi di chuyển vào Boss 2
-        self.log("-> [Sau Boss 1] Bấm [Shift] 4 lần trước khi di chuyển vào Boss 2...")
-        for _ in range(4):
-            self.press_key("shift", hold=0.10, delay=0.25)
-
-        # 1. Chặng 10s: 0-7s W (+ tap nhẹ Shift) -> 7-8.75s W+D (1.75s) -> 8.75-10s thả D vẫn giữ W
-        self.log(f"-> [Sau Boss 1] Chạy {sprint_seconds:.1f}s (0-7s W + tap Shift -> 7-8.75s W+D -> 8.75-10s giữ W)...")
+        # 0. Giữ W rồi bấm Shift 4 lần liên tục, sau đó chạy tiếp chặng 10.0s sang Boss 2
+        self.log("-> [Sau Boss 1] Giữ [W] + bấm [Shift] 4 lần liên tục trước khi chạy 10.0s sang Boss 2...")
         pydirectinput.keyDown("w")
-        time.sleep(0.10)
-        pydirectinput.keyDown("shift")
-        time.sleep(0.10)
-        pydirectinput.keyUp("shift")
         d_pressed = False
         d_released = False
         try:
+            for _ in range(4):
+                self.check_hotkeys()
+                self.press_key("shift", hold=0.10, delay=0.22)
+
+            # 1. Chặng 10s: 0-7s W (+ tap nhẹ Shift) -> 7-8.75s W+D (1.75s) -> 8.75-10s thả D vẫn giữ W
+            self.log(f"-> [Sau Boss 1] Chạy {sprint_seconds:.1f}s (0-7s W + tap Shift -> 7-8.75s W+D -> 8.75-10s giữ W)...")
+            time.sleep(0.10)
+            pydirectinput.keyDown("shift")
+            time.sleep(0.10)
+            pydirectinput.keyUp("shift")
             t0 = time.time()
             while time.time() - t0 < sprint_seconds:
                 self.check_hotkeys()
@@ -3701,8 +3705,12 @@ class SeriaEngineV2:
         ld_thread.start()
 
         try:
-            for turn_idx in range(1, total_turns + 1):
+            completed = 0
+            book_retries = 0
+            while completed < total_turns and self.is_running:
+                turn_idx = completed + 1
                 self.check_hotkeys()
+                self.so_tay_detected_during_exit = False
                 self.log(f"\n--- [ĐẠI TẾ ÁC HÓA + LDPLAYER: LƯỢT {turn_idx}/{total_turns}] ---")
 
                 # Mở ải -> Ghép Định Hướng -> bấm KHIÊU CHIẾN (1215, 721) -> Chuẩn Bị cùng LDPlayer (thử lại tối đa 2 lần nếu chệch menu)
@@ -3729,13 +3737,13 @@ class SeriaEngineV2:
                     self.log("-> [Hủy lượt] Đã thử 3 lần chưa vào được ải Đại Tế Ác Hóa -> Dừng!")
                     return False
 
-                # Chạy 1 mạch 32s từ vị trí xuất phát tới Boss: giữ W + bấm V & Shift liên tục (bỏ hết F & đứng đợi)
-                self.log("-> Chạy 1 mạch [W] 32.0s tới Boss (bấm [V] & [Shift] liên tục)...")
+                # Chạy 1 mạch 35s từ vị trí xuất phát tới Boss: giữ W + bấm V & Shift liên tục (bỏ hết F & đứng đợi)
+                self.log("-> Chạy 1 mạch [W] 35.0s tới Boss (bấm [V] & [Shift] liên tục)...")
                 self.force_foreground()
                 pydirectinput.keyDown("w")
                 t_run_boss = time.time()
                 try:
-                    while time.time() - t_run_boss < 32.0:
+                    while time.time() - t_run_boss < 35.0:
                         self.check_hotkeys()
                         self.press_key("shift", hold=0.08, delay=0.10)
                         self.press_key("v", hold=0.08, delay=0.30)
@@ -3747,6 +3755,8 @@ class SeriaEngineV2:
                 self.press_key("tab", hold=0.08, delay=0.15)
 
                 t_wait = time.time()
+                last_unstick_ts = t_wait
+                unstick_dir_idx = 0
                 reward_closed = False
                 already_in_lobby = False
                 boss_keys = ("e", "1", "2", "3", "4", "5", "v")
@@ -3774,21 +3784,66 @@ class SeriaEngineV2:
                         self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
                         continue
 
+                    if (time.time() - t_wait) > 5.0:
+                        ok_book_loop, sc_book_loop = self.is_so_tay_truong_thanh_open(threshold=0.68)
+                        if ok_book_loop:
+                            self.log(f"-> [!] Bị văng ra ngoài kèm [Sổ Tay Trưởng Thành] (score={sc_book_loop:.2f}) -> Bấm [ESC] + [X] & chạy lại lượt!")
+                            self.so_tay_detected_during_exit = True
+                            self._close_so_tay_truong_thanh()
+                            already_in_lobby = True
+                            break
+
                     if (time.time() - t_wait) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
                         self.log("-> [OK] Đã tự về Sảnh Chính!")
                         already_in_lobby = True
                         break
 
+                    # Mỗi 25s chưa thấy Bảng Thưởng -> lách nhẹ A/D + W + V + Shift phòng trường hợp bị kẹt đá
+                    if time.time() - last_unstick_ts >= 25.0:
+                        last_unstick_ts = time.time()
+                        side_key = "a" if (unstick_dir_idx % 2 == 0) else "d"
+                        unstick_dir_idx += 1
+                        self.log(f"-> [Chống kẹt đá] Lách [{side_key.upper()}] + [W/V/Shift] rồi [Tab] đánh tiếp...")
+                        pydirectinput.keyDown(side_key)
+                        time.sleep(0.35)
+                        pydirectinput.keyUp(side_key)
+                        pydirectinput.keyDown("w")
+                        time.sleep(0.15)
+                        self.press_key("shift", hold=0.08, delay=0.10)
+                        self.press_key("v", hold=0.08, delay=0.80)
+                        pydirectinput.keyUp("w")
+                        self.press_key("tab", hold=0.08, delay=0.15)
+
                     self.press_key(boss_keys[bk_idx % len(boss_keys)], hold=0.05, delay=0.08)
                     bk_idx += 1
 
-                if already_in_lobby:
-                    continue
                 if reward_closed:
                     self.reload_current_char_to_lobby(use_smart_vision=True)
-                else:
-                    self.log("-> [Cảnh báo] Quá 300s chưa thấy Bảng Thưởng -> Không tự thoát ải, dừng lượt để tránh thoát nhầm!")
-                    return False
+                elif not already_in_lobby:
+                    self.log(f"-> [Cảnh báo] Quá 300s chưa thấy Bảng Thưởng (Lượt {turn_idx}/{total_turns}) -> Thoát về Sảnh & chạy lại lượt này!")
+                    self.reload_current_char_to_lobby(use_smart_vision=True)
+                    self._sleep_hotkeys(1.0)
+                    continue
+
+                self._sleep_hotkeys(0.4)
+                ok_book, sc_book = self.is_so_tay_truong_thanh_open(threshold=0.68)
+                saw_book = ok_book or self.so_tay_detected_during_exit
+                self.so_tay_detected_during_exit = False
+                if saw_book:
+                    if ok_book:
+                        self._close_so_tay_truong_thanh()
+                    if book_retries < 2:
+                        book_retries += 1
+                        self.log(
+                            f"-> [!] Phát hiện [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> "
+                            f"Lượt {turn_idx}/{total_turns} chưa xong, chạy lại lượt này (lần {book_retries}/2)!"
+                        )
+                        continue
+                    self.log(
+                        f"-> [!] Đã thử lại {book_retries} lần cho lượt {turn_idx}/{total_turns} nhưng vẫn hiện [Sổ Tay Trưởng Thành] -> Bỏ qua để tránh kẹt!"
+                    )
+                completed += 1
+                book_retries = 0
             return True
         finally:
             stop_ld.set()
@@ -5539,7 +5594,11 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.2 (Mới nhất)\n"
+            "★ Bản v1.3.3 (Mới nhất)\n"
+            "• Sửa triệt để chạy lại lượt khi bị văng gặp [Sổ Tay Trưởng Thành] (thêm cờ so_tay_detected_during_exit, đóng bằng ESC + tap nút X (1227, 156)) và tích hợp vào mục [13. Cày Clone Vàng + LDPlayer].\n"
+            "• Mục [13. Cày Clone Vàng + LDPlayer]: Tăng chạy 1 mạch lên 35.0s, tự lách đá mỗi 25.0s, và tự thoát về Sảnh chạy lại lượt nếu quá 300s.\n"
+            "• Cõi Hư Không (Khe Nứt): Áp dụng Bước 4b mới (W+D 4.0s -> W+A 1.5s -> W 3.5s -> bỏ Shift ngắt ván) cho toàn bộ chế độ; Boss 1->2 giữ [W] + bấm [Shift] 4 lần liên tục.\n\n"
+            "★ Bản v1.3.2\n"
             "• Thêm Mắt Thần nhận diện [⚠️ Tố cáo] (rank_to_cao) ở góc dưới phải màn hình Rank, bắt kết thúc ải chính xác kể cả khi hết pin.\n"
             "• Tối ưu mục [13. Cày Clone Vàng + LDPlayer]: Bỏ bấm F & đứng đợi, chạy 1 mạch [W] 32.0s + [V] & [Shift] liên tục tới Boss -> spam E, 1..5, V; sửa tọa độ Thánh Đường Băng (142, 526) x2 + tự thử lại 3 lần nếu trượt menu.\n"
             "• Nâng cấp thoát phòng chờ an toàn (_exit_match_lobby_safely): ESC tối đa 4 lần & dừng ngay khi về Sảnh Chính.\n"
@@ -6147,16 +6206,20 @@ class AutoSeriaV2App:
         while completed < total_turns and self.engine.is_running:
             current_turn = completed + 1
             self.append_log(f"-> {slot_label}: {stage_label} Bot 4 Người ({current_turn}/{total_turns})...")
+            self.engine.so_tay_detected_during_exit = False
             if run_once_fn():
                 time.sleep(0.5)
                 ok_book, sc_book = self.engine.is_so_tay_truong_thanh_open(threshold=0.68)
-                if ok_book:
-                    self.engine.press_esc(delay=0.9)
+                saw_book = ok_book or self.engine.so_tay_detected_during_exit
+                self.engine.so_tay_detected_during_exit = False
+                if saw_book:
+                    if ok_book:
+                        self.engine._close_so_tay_truong_thanh()
                     if book_retries < 2:
                         book_retries += 1
                         self.append_log(
                             f"-> [!] Phát hiện [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> "
-                            f"Lượt {current_turn}/{total_turns} chưa xong, bấm [ESC] & chạy lại (lần {book_retries}/2)!"
+                            f"Lượt {current_turn}/{total_turns} chưa xong, chạy lại lượt này (lần {book_retries}/2)!"
                         )
                         continue
                     self.append_log(
