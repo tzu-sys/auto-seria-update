@@ -1442,14 +1442,20 @@ class SeriaEngineV2:
                 return True, best, label
         return False, best_overall, ""
 
-    def _exit_if_crystal_pillar_open(self, threshold=0.65):
-        """Nếu nhân vật bị hút vào Cột Thủy Tinh (hiện 3 lựa chọn), bấm [C] Thoát Phó Bản về Sảnh."""
+    def _exit_if_crystal_pillar_open(self, threshold=0.76):
+        """Nếu nhân vật bị hút vào Cột Thủy Tinh (hiện 3 lựa chọn), bấm [C] Thoát Phó Bản về Sảnh; nếu vẫn còn trong ải thì trả về False để thoát bằng Cửa."""
         ok_crys, sc_crys = self.is_crystal_pillar_open(threshold=threshold)
         if not ok_crys:
             return False
         self.log(f"-> [Mắt Thần Cột Thủy Tinh] Đang mở 3 lựa chọn (score={sc_crys:.2f}) -> Bấm [C] (Thoát Phó Bản) về Sảnh!")
-        self.press_key("c", hold=0.15, delay=1.2)
+        self.press_key("c", hold=0.15, delay=1.5)
+        if self.is_dungeon_hud_open(threshold=0.62)[0]:
+            self.log("-> [Cảnh báo] Bấm [C] nhưng vẫn còn HUD trong ải -> Chuyển sang thoát bằng Icon Cửa Thoát Ải!")
+            return False
         self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
+        if self.is_dungeon_hud_open(threshold=0.62)[0]:
+            self.log("-> [Cảnh báo] Hết 25s vẫn còn trong ải -> Thoát lại bằng Icon Cửa Thoát Ải!")
+            return False
         self.force_foreground()
         self.press_key('space', hold=0.10, delay=0.40)
         self.check_and_close_popups()
@@ -1754,10 +1760,13 @@ class SeriaEngineV2:
                 self.press_key('space', hold=0.10, delay=0.35)
                 self.click_coord("btn_menu_chien_dau", delay=1.2, move_wait=0.25)
             else:
-                self.log(f"-> [Thử lại {attempt}/{max_attempts}] Chưa thấy bảng [LỐI CHƠI] -> Đóng bảng lạ (ESC) & mở lại từ đầu...")
-                self._sleep_hotkeys(1.0)
-                self.press_esc(delay=1.0)
-                self.check_and_close_popups(max_passes=1)
+                self.log(f"-> [Thử lại {attempt}/{max_attempts}] Chưa thấy bảng [LỐI CHƠI] -> Đóng bảng lạ (ESC) về Sảnh & mở lại...")
+                self._sleep_hotkeys(0.8)
+                self.press_esc(delay=0.9)
+                if not self.is_lobby_loaded(threshold=0.62)[0]:
+                    self.press_esc(delay=0.9)
+                if self.is_lobby_loaded(threshold=0.62)[0]:
+                    self.check_and_close_popups(max_passes=1)
                 self.press_key('space', hold=0.10, delay=0.35)
                 if attempt % 2 == 1:
                     self._press_tab_key()
@@ -2327,7 +2336,7 @@ class SeriaEngineV2:
                 continue
 
             ok_hud, score = self.is_dungeon_hud_open(threshold=0.62)
-            if ok_hud:
+            if ok_hud and not self.is_lobby_loaded(threshold=0.62)[0]:
                 saw_dungeon_sign = True
                 hud_hits += 1
                 if hud_hits >= 2:
@@ -3242,7 +3251,14 @@ class SeriaEngineV2:
 
         while time.time() - t_start < timeout:
             self.check_hotkeys()
-            found, score, matched = self.is_dungeon_reward_open(threshold=0.72)
+            found, score, matched = self.is_dungeon_reward_open(threshold=0.66)
+            if not found:
+                ok_tg, sc_tg = self._match_gray_multiscale("reward_thoi_gian", (450, 180, 1150, 620), threshold=0.62)
+                ok_pt, sc_pt = self._match_gray_multiscale("reward_phan_thuong", (450, 180, 1150, 620), threshold=0.62)
+                if ok_tg or ok_pt:
+                    found = True
+                    score = max(sc_tg, sc_pt)
+                    matched = "reward_wide"
             if found:
                 elapsed = time.time() - t_start
                 self.log(f"-> [OK] Đã phát hiện bảng nhận thưởng {stage_label} sau {elapsed:.1f}s ({matched}, score={score:.2f})!")
@@ -3265,7 +3281,7 @@ class SeriaEngineV2:
                 continue
 
             # Nếu game đã tự đóng bảng thưởng về Sảnh Chính -> kết thúc luôn
-            if (time.time() - t_start) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+            if (time.time() - t_start) > 3.5 and self.is_lobby_loaded(threshold=0.62)[0]:
                 self.log(f"-> [OK] Phát hiện {stage_label} đã tự đóng bảng thưởng về Sảnh Chính!")
                 already_in_lobby = True
                 break
@@ -3471,9 +3487,116 @@ class SeriaEngineV2:
             self.release_movement_keys()
             time.sleep(0.12)
 
+    def _run_dai_te_ac_hoa_dungeon_core(self, attack_boss=True):
+        """
+        Luồng đánh bên trong ải Đại Tế Ác Hóa (dùng chung cho mục 12 & mục 13):
+        - Chạy 1 mạch W 35.0s tới Boss (bấm V & Shift liên tục).
+        - Nếu `attack_boss=True` (mục 13 LDPlayer): Tab khóa mục tiêu -> spam E, 1, 2, 3, 4, 5, V liên tục.
+        - Nếu `attack_boss=False` (mục 12 với Bot): không đánh chiêu, chỉ bấm V liên tục chờ Bot dọn Boss.
+        - Tự lách đá mỗi 25.0s; phát hiện Bảng Thưởng -> Tắt (1095, 735) x2 (2.0s/nhịp) -> Thoát về Sảnh.
+        Trả về: "ok", "so_tay", hoặc "timeout".
+        """
+        self.log("-> Chạy 1 mạch [W] 35.0s tới Boss (bấm [V] & [Shift] liên tục)...")
+        self.force_foreground()
+        pydirectinput.keyDown("w")
+        t_run_boss = time.time()
+        try:
+            while time.time() - t_run_boss < 35.0:
+                self.check_hotkeys()
+                self.press_key("shift", hold=0.08, delay=0.10)
+                self.press_key("v", hold=0.08, delay=0.30)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.15)
+
+        self.press_key("tab", hold=0.08, delay=0.15)
+        if attack_boss:
+            self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> Spam liên tục E, 1, 2, 3, 4, 5, V đến khi hiện Bảng Thưởng...")
+            boss_keys = ("e", "1", "2", "3", "4", "5", "v")
+            key_delay = 0.08
+        else:
+            self.log("-> [Boss Đại Tế - Mục 12] Bấm [Tab] khóa mục tiêu (không dùng kỹ năng) -> Chỉ bấm [V] liên tục chờ Bot dọn Boss...")
+            boss_keys = ("v",)
+            key_delay = 0.35
+
+        t_wait = time.time()
+        last_unstick_ts = t_wait
+        unstick_dir_idx = 0
+        reward_closed = False
+        already_in_lobby = False
+        saw_so_tay = False
+        bk_idx = 0
+        while time.time() - t_wait < 300.0:
+            self.check_hotkeys()
+            found_rew, sc_rew, matched_rew = self.is_dungeon_reward_open(threshold=0.66)
+            if not found_rew:
+                ok_tg, sc_tg = self._match_gray_multiscale("reward_thoi_gian", (450, 180, 1150, 620), threshold=0.62)
+                ok_pt, sc_pt = self._match_gray_multiscale("reward_phan_thuong", (450, 180, 1150, 620), threshold=0.62)
+                if ok_tg or ok_pt:
+                    found_rew = True
+                    sc_rew = max(sc_tg, sc_pt)
+                    matched_rew = "reward_wide"
+            if found_rew:
+                self.log(f"-> [OK] Phát hiện Bảng Thưởng ({matched_rew}, score={sc_rew:.2f}) -> Ngừng combo & Tắt từ từ (1095, 735) x2...")
+                self.click(1095, 735, delay=2.0, move_wait=0.25, label="Tắt bảng thưởng (lần 1)")
+                self.click(1095, 735, delay=2.0, move_wait=0.25, label="Tap lại bảng thưởng (lần 2)")
+                reward_closed = True
+                break
+
+            rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
+            if rev_open:
+                self.log(f"-> [HỒI SINH] Bị Boss đánh bại (score={r_sc:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
+                self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
+                continue
+
+            if (time.time() - t_wait) > 5.0:
+                ok_book_loop, sc_book_loop = self.is_so_tay_truong_thanh_open(threshold=0.68)
+                if ok_book_loop:
+                    self.log(f"-> [!] Bị văng ra ngoài kèm [Sổ Tay Trưởng Thành] (score={sc_book_loop:.2f}) -> Bấm [ESC] + [X] & chạy lại lượt!")
+                    self.so_tay_detected_during_exit = True
+                    self._close_so_tay_truong_thanh()
+                    saw_so_tay = True
+                    already_in_lobby = True
+                    break
+
+            if (time.time() - t_wait) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
+                self.log("-> [OK] Đã tự về Sảnh Chính!")
+                already_in_lobby = True
+                break
+
+            if time.time() - last_unstick_ts >= 25.0:
+                last_unstick_ts = time.time()
+                side_key = "a" if (unstick_dir_idx % 2 == 0) else "d"
+                unstick_dir_idx += 1
+                self.log(f"-> [Chống kẹt đá] Lách [{side_key.upper()}] + [W/V/Shift] rồi [Tab] đánh tiếp...")
+                pydirectinput.keyDown(side_key)
+                time.sleep(0.35)
+                pydirectinput.keyUp(side_key)
+                pydirectinput.keyDown("w")
+                time.sleep(0.15)
+                self.press_key("shift", hold=0.08, delay=0.10)
+                self.press_key("v", hold=0.08, delay=0.80)
+                pydirectinput.keyUp("w")
+                self.press_key("tab", hold=0.08, delay=0.15)
+
+            self.press_key(boss_keys[bk_idx % len(boss_keys)], hold=0.05, delay=key_delay)
+            bk_idx += 1
+
+        if reward_closed:
+            self.reload_current_char_to_lobby(use_smart_vision=True)
+            return "ok"
+        if saw_so_tay:
+            return "so_tay"
+        if already_in_lobby:
+            return "ok"
+        self.log("-> [Cảnh báo] Quá 300s chưa thấy Bảng Thưởng -> Thoát về Sảnh & chạy lại lượt này!")
+        self.reload_current_char_to_lobby(use_smart_vision=True)
+        self._sleep_hotkeys(1.0)
+        return "timeout"
+
     def run_cay_clone_vang_once(self):
-        """Quy trình 1 lượt Đại Tế Ác Hóa (Thánh Đường Băng - Cày Clone Vàng)."""
-        self.log("\n=== [CÀY CLONE VÀNG: ĐẠI TẾ ÁC HÓA (THÁNH ĐƯỜNG BĂNG)] ===")
+        """Quy trình 1 lượt Đại Tế Ác Hóa (mục 12 Daily - chạy giống luồng Cày Clone Vàng + LDPlayer)."""
+        self.log("\n=== [CÀY CLONE VÀNG: ĐẠI TẾ ÁC HÓA (CHẠY THẲNG BOSS)] ===")
         if not self._matchmake_stage_with_reset(
             "Đại Tế Ác Hóa",
             self._open_dai_te_ac_hoa_team,
@@ -3487,84 +3610,8 @@ class SeriaEngineV2:
             self._exit_match_lobby_safely()
             return False
 
-        # Bãi 1: Đi thẳng + nhấp Shift -> Bấm F cột lửa giải băng -> Đợi dọn quái 7s
-        self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 1 - Cột lửa 1")
-        self.log("-> Bấm [F] kích hoạt cột lửa giải băng (Bãi 1)...")
-        self.press_key("f", hold=0.12, delay=0.20)
-        self.press_key("f", hold=0.12, delay=0.25)
-        self.log("-> Đợi dọn bãi quái 1 (7.0s)...")
-        self._sleep_hotkeys(7.0)
-
-        # Bãi 2: Nhấp nhẹ Shift -> Bấm V căn cam -> Đợi 1s -> Đi thẳng + nhấp Shift -> Bấm F cột lửa giải băng -> Đợi 8s
-        self.log("-> Nhấp nhẹ [Shift] trước khi bấm [V] căn góc cam tới Bãi 2...")
-        self.press_key("shift", hold=0.10, delay=0.25)
-        self.log("-> Bấm [V] căn góc cam tới Bãi 2 (đợi 1.0s)...")
-        self.press_key("v", hold=0.15, delay=1.0)
-        self._sprint_until_cam_ung_f(max_seconds=6.0, label="Bãi 2 - Cột lửa 2", steer_at=(2.0, "a", 0.25))
-        self.log("-> Bấm [F] kích hoạt cột lửa giải băng (Bãi 2)...")
-        self.press_key("f", hold=0.12, delay=0.20)
-        self.press_key("f", hold=0.12, delay=0.25)
-        self.log("-> Đợi dọn bãi quái 2 (8.0s)...")
-        self._sleep_hotkeys(8.0)
-
-        # Boss cuối: Bấm V căn cam -> Đợi 1s -> Đi thẳng 10s + nhấp Shift -> Chờ Bảng Thưởng hoặc Cột Thủy Tinh
-        self.log("-> Bấm [V] căn góc cam tới Boss cuối (đợi 1.0s)...")
-        self.press_key("v", hold=0.15, delay=1.0)
-        self.log("-> Đi thẳng [W] 10.0s + nhấp nhẹ [Shift] tới Boss cuối...")
-        pydirectinput.keyDown("w")
-        time.sleep(0.12)
-        pydirectinput.keyDown("shift")
-        time.sleep(0.10)
-        pydirectinput.keyUp("shift")
-        try:
-            self._sleep_hotkeys(9.8)
-        finally:
-            self.release_movement_keys()
-            time.sleep(0.15)
-
-        # Không đợi cứng 7s: Quét Bảng Thưởng hoặc Cột Thủy Tinh (tối đa 300s, tự Hồi Sinh nếu chết)
-        self.log("-> [Boss Đại Tế] Chờ hiện Bảng Thưởng hoặc Cột Thủy Tinh (tự Hồi Sinh nếu chết, tối đa 300s)...")
-        t_wait = time.time()
-        crystal_seen = False
-        already_in_lobby = False
-        while time.time() - t_wait < 300.0:
-            self.check_hotkeys()
-            found_rew, sc_rew, matched_rew = self.is_dungeon_reward_open(threshold=0.72)
-            if found_rew:
-                self.log(f"-> [OK] Phát hiện Bảng Thưởng Đại Tế Ác Hóa ({matched_rew}, score={sc_rew:.2f}) -> Bấm tắt (1095, 735)!")
-                self.click(1095, 735, delay=0.8, move_wait=0.20, label="Tắt bảng thưởng")
-                if self.is_dungeon_reward_open(threshold=0.72)[0]:
-                    self.click(1095, 735, delay=0.6, move_wait=0.20, label="Tắt hẳn bảng thưởng")
-                break
-
-            ok_crys, sc_crys = self.is_crystal_pillar_open(threshold=0.68)
-            if ok_crys:
-                self.log(f"-> [Mắt Thần Cột Thủy Tinh] Phát hiện Cột Thủy Tinh (score={sc_crys:.2f}) -> Bấm [C] Thoát Phó Bản!")
-                crystal_seen = True
-                break
-
-            rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
-            if rev_open:
-                self.log(f"-> [HỒI SINH] Bị Boss đánh bại (score={r_sc:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
-                self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
-                continue
-
-            if (time.time() - t_wait) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
-                self.log("-> [OK] Đã tự về Sảnh Chính!")
-                already_in_lobby = True
-                break
-
-            self._sleep_hotkeys(0.40)
-
-        if already_in_lobby:
-            return True
-        if crystal_seen:
-            self.press_key("c", hold=0.12, delay=0.8)
-            self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=0.8)
-            return True
-
-        self.reload_current_char_to_lobby(use_smart_vision=True)
-        return True
+        res = self._run_dai_te_ac_hoa_dungeon_core(attack_boss=False)
+        return res != "timeout"
 
     # --------------------------------------------------------------------------
     # CÀY CLONE VÀNG + KÉO 1-3 TAB LDPLAYER (ADB NGẦM + KHIÊU CHIẾN LẠI CỘT THỦY TINH)
@@ -3737,92 +3784,8 @@ class SeriaEngineV2:
                     self.log("-> [Hủy lượt] Đã thử 3 lần chưa vào được ải Đại Tế Ác Hóa -> Dừng!")
                     return False
 
-                # Chạy 1 mạch 35s từ vị trí xuất phát tới Boss: giữ W + bấm V & Shift liên tục (bỏ hết F & đứng đợi)
-                self.log("-> Chạy 1 mạch [W] 35.0s tới Boss (bấm [V] & [Shift] liên tục)...")
-                self.force_foreground()
-                pydirectinput.keyDown("w")
-                t_run_boss = time.time()
-                try:
-                    while time.time() - t_run_boss < 35.0:
-                        self.check_hotkeys()
-                        self.press_key("shift", hold=0.08, delay=0.10)
-                        self.press_key("v", hold=0.08, delay=0.30)
-                finally:
-                    self.release_movement_keys()
-                    time.sleep(0.15)
-
-                self.log("-> [Boss Đại Tế] Bấm [Tab] khóa mục tiêu -> Spam liên tục E, 1, 2, 3, 4, 5, V đến khi hiện Bảng Thưởng...")
-                self.press_key("tab", hold=0.08, delay=0.15)
-
-                t_wait = time.time()
-                last_unstick_ts = t_wait
-                unstick_dir_idx = 0
-                reward_closed = False
-                already_in_lobby = False
-                boss_keys = ("e", "1", "2", "3", "4", "5", "v")
-                bk_idx = 0
-                while time.time() - t_wait < 300.0:
-                    self.check_hotkeys()
-                    found_rew, sc_rew, matched_rew = self.is_dungeon_reward_open(threshold=0.66)
-                    if not found_rew:
-                        ok_tg, sc_tg = self._match_gray_multiscale("reward_thoi_gian", (450, 180, 1150, 620), threshold=0.62)
-                        ok_pt, sc_pt = self._match_gray_multiscale("reward_phan_thuong", (450, 180, 1150, 620), threshold=0.62)
-                        if ok_tg or ok_pt:
-                            found_rew = True
-                            sc_rew = max(sc_tg, sc_pt)
-                            matched_rew = "reward_wide"
-                    if found_rew:
-                        self.log(f"-> [OK] Phát hiện Bảng Thưởng ({matched_rew}, score={sc_rew:.2f}) -> Ngừng combo & Tắt từ từ (1095, 735) x2...")
-                        self.click(1095, 735, delay=2.0, move_wait=0.25, label="Tắt bảng thưởng (lần 1)")
-                        self.click(1095, 735, delay=2.0, move_wait=0.25, label="Tap lại bảng thưởng (lần 2)")
-                        reward_closed = True
-                        break
-
-                    rev_open, rx, ry, r_sc = self.is_revive_popup_open(threshold=0.62)
-                    if rev_open:
-                        self.log(f"-> [HỒI SINH] Bị Boss đánh bại (score={r_sc:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
-                        self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
-                        continue
-
-                    if (time.time() - t_wait) > 5.0:
-                        ok_book_loop, sc_book_loop = self.is_so_tay_truong_thanh_open(threshold=0.68)
-                        if ok_book_loop:
-                            self.log(f"-> [!] Bị văng ra ngoài kèm [Sổ Tay Trưởng Thành] (score={sc_book_loop:.2f}) -> Bấm [ESC] + [X] & chạy lại lượt!")
-                            self.so_tay_detected_during_exit = True
-                            self._close_so_tay_truong_thanh()
-                            already_in_lobby = True
-                            break
-
-                    if (time.time() - t_wait) > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
-                        self.log("-> [OK] Đã tự về Sảnh Chính!")
-                        already_in_lobby = True
-                        break
-
-                    # Mỗi 25s chưa thấy Bảng Thưởng -> lách nhẹ A/D + W + V + Shift phòng trường hợp bị kẹt đá
-                    if time.time() - last_unstick_ts >= 25.0:
-                        last_unstick_ts = time.time()
-                        side_key = "a" if (unstick_dir_idx % 2 == 0) else "d"
-                        unstick_dir_idx += 1
-                        self.log(f"-> [Chống kẹt đá] Lách [{side_key.upper()}] + [W/V/Shift] rồi [Tab] đánh tiếp...")
-                        pydirectinput.keyDown(side_key)
-                        time.sleep(0.35)
-                        pydirectinput.keyUp(side_key)
-                        pydirectinput.keyDown("w")
-                        time.sleep(0.15)
-                        self.press_key("shift", hold=0.08, delay=0.10)
-                        self.press_key("v", hold=0.08, delay=0.80)
-                        pydirectinput.keyUp("w")
-                        self.press_key("tab", hold=0.08, delay=0.15)
-
-                    self.press_key(boss_keys[bk_idx % len(boss_keys)], hold=0.05, delay=0.08)
-                    bk_idx += 1
-
-                if reward_closed:
-                    self.reload_current_char_to_lobby(use_smart_vision=True)
-                elif not already_in_lobby:
-                    self.log(f"-> [Cảnh báo] Quá 300s chưa thấy Bảng Thưởng (Lượt {turn_idx}/{total_turns}) -> Thoát về Sảnh & chạy lại lượt này!")
-                    self.reload_current_char_to_lobby(use_smart_vision=True)
-                    self._sleep_hotkeys(1.0)
+                res = self._run_dai_te_ac_hoa_dungeon_core()
+                if res == "timeout":
                     continue
 
                 self._sleep_hotkeys(0.4)
@@ -5594,66 +5557,17 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.3 (Mới nhất)\n"
-            "• Sửa triệt để chạy lại lượt khi bị văng gặp [Sổ Tay Trưởng Thành] (thêm cờ so_tay_detected_during_exit, đóng bằng ESC + tap nút X (1227, 156)) và tích hợp vào mục [13. Cày Clone Vàng + LDPlayer].\n"
-            "• Mục [13. Cày Clone Vàng + LDPlayer]: Tăng chạy 1 mạch lên 35.0s, tự lách đá mỗi 25.0s, và tự thoát về Sảnh chạy lại lượt nếu quá 300s.\n"
-            "• Cõi Hư Không (Khe Nứt): Áp dụng Bước 4b mới (W+D 4.0s -> W+A 1.5s -> W 3.5s -> bỏ Shift ngắt ván) cho toàn bộ chế độ; Boss 1->2 giữ [W] + bấm [Shift] 4 lần liên tục.\n\n"
+            "★ Bản v1.3.4 (Mới nhất)\n"
+            "• Quy trình Cày Clone Vàng (mục 12) được làm lại đồng bộ theo luồng chạy thẳng tới Boss (bấm Tab + V, không dùng kỹ năng).\n"
+            "• Sửa lỗi thoát ải qua Cột Thủy Tinh & tránh nhận nhầm đang trong ải khi đứng ở Sảnh.\n"
+            "• Nhận diện bảng thưởng nhạy hơn cho Chinh Phạt & Ngục Tối.\n\n"
+            "★ Bản v1.3.3\n"
+            "• Quy trình chạy Cõi Hư Không được làm lại (tối ưu lộ trình tới Bãi quái & Boss 2).\n"
+            "• Quy trình Cày Clone Vàng + LDPlayer được làm lại (chạy thẳng tới Boss, tự chống kẹt & chạy lại lượt).\n"
+            "• Tự đóng [Sổ Tay Trưởng Thành] và chạy lại lượt cho cả Cõi lẫn Cày Clone Vàng.\n\n"
             "★ Bản v1.3.2\n"
-            "• Thêm Mắt Thần nhận diện [⚠️ Tố cáo] (rank_to_cao) ở góc dưới phải màn hình Rank, bắt kết thúc ải chính xác kể cả khi hết pin.\n"
-            "• Tối ưu mục [13. Cày Clone Vàng + LDPlayer]: Bỏ bấm F & đứng đợi, chạy 1 mạch [W] 32.0s + [V] & [Shift] liên tục tới Boss -> spam E, 1..5, V; sửa tọa độ Thánh Đường Băng (142, 526) x2 + tự thử lại 3 lần nếu trượt menu.\n"
-            "• Nâng cấp thoát phòng chờ an toàn (_exit_match_lobby_safely): ESC tối đa 4 lần & dừng ngay khi về Sảnh Chính.\n"
-            "• Cõi Hư Không (Boss 1 -> Boss 2): Bấm [Shift] 4 lần trước khi chạy.\n\n"
-            "★ Bản v1.3.1\n"
-            "• Mục [13. Cày Clone Vàng + LDPlayer]: Sau khi bấm [F] lần cuối ở Bãi 2, đợi 2.0s rồi bấm [V] liên tục.\n"
-            "• Vừa chạy thẳng [W] 4.0s tới Boss cuối vừa tap [V] liên tục, và khi vào combo Boss cuối spam E, 1, 2, 3, 4, 5, V liên tục cho đến khi hiện Bảng Phần Thưởng.\n\n"
-            "★ Bản v1.3.0\n"
-            "• Tối ưu mục [13. Cày Clone Vàng + LDPlayer]: Bãi 2 combo 3, 4, 5 -> đi thẳng W 4.0s tới Boss cuối -> spam liên tục không chờ E, 1, 2, 3, 4, 5 cho tới khi hiện Bảng Thưởng.\n"
-            "• Chống thoát ải nhầm: Chỉ thoát ải sau khi phát hiện Bảng Thưởng và tap tắt (1095, 735) 2 lần từ từ (cách nhau 2.0s).\n"
-            "• Chống kẹt Cột Thủy Tinh: Tự nhận diện 3 lựa chọn Cột Thủy Tinh trong reload_current_char_to_lobby để bấm [C] Thoát Phó Bản về Sảnh.\n\n"
-            "★ Bản v1.2.9\n"
-            "• Thêm mục [13. Cày Clone Vàng + LDPlayer (Đại Tế Ác Hóa)]: Luồng ADB ngầm tự quét & bấm CHUẨN BỊ trên 1-3 tab LDPlayer (không chiếm chuột/phím), tự bấm KHIÊU CHIẾN (Ghép định hướng) & x2 quà, combo từng bãi quái/Boss và thoát sảnh lặp lại.\n"
-            "• Tối ưu Cõi Hư Không (Boss 1 -> Boss 2): Bấm Shift x2 trước khi chạy chặng 10.0s (W -> W+D 1.75s -> thả D).\n"
-            "• Tối ưu Cõi Hư Không (Bước 16): Đứng yên chờ sau [P Bỏ qua] và định kỳ bấm W 2.0s mỗi 10.0s.\n\n"
-            "★ Bản v1.2.8\n"
-            "• Thêm tùy chọn [⚔️ Tự đánh Boss (CP/Ngục)]: Bấm Tab khóa mục tiêu -> chạy combo E,E,1,1,2,2,3,3,4,4 (cách 2s) tại Chinh Phạt & Ngục Tối.\n"
-            "• Khắc phục chuột Hyper-V VM (_move_cursor_exact) & tap 2 lần tắt Bảng Thưởng (cách 2s) tránh kẹt Cột Thủy Tinh.\n"
-            "• Bảo lưu nút thử nghiệm [🌱 Test 50 Clone] & bỏ chức năng đọc Pin.\n\n"
-            "★ Bản v1.2.7\n"
-            "• Thêm Mắt Thần nhận diện & đóng bảng [Sổ Tay Trưởng Thành] bằng ESC; tự động chạy lại lượt ải vừa bị đá ra (tối đa 2 lần/lượt).\n"
-            "• Bảo vệ đổi Slot: chỉ chọn nhân vật khi đã vào đúng [LIST NHÂN VẬT], tránh chạy trùng nhân vật cũ.\n"
-            "• Thêm tùy chọn [🔋 Kiểm tra Pin (Chống lố pin)] & nút [🔋 Test Đọc Pin] qua bảng Bổ Sung Năng Lượng.\n\n"
-            "★ Bản v1.2.6\n"
-            "• Thêm chế độ Cày Clone Vàng (Thánh Đường Băng → Đại Tế Ác Hóa) với nút test 💰 Cày Clone Vàng.\n"
-            "• Tích hợp mục 12. Cày Clone Vàng vào Tab Tùy Chọn Daily (kèm ô nhập Số lần chạy) & Full Auto.\n"
-            "• Thêm Mắt Thần nhận diện [F] Cảm Ứng cột lửa giải băng & Cột Thủy Tinh (thoát phó bản) + tự Hồi Sinh.\n\n"
-            "★ Bản v1.2.5\n"
-            "• Cõi Hư Không: Thêm Mắt Thần bắt [P Bỏ qua] ở Boss 1 & Boss 2 → bấm P và nhảy thẳng sang bước đánh Boss, bỏ qua thao tác chờ thừa.\n"
-            "• Nâng cấp nhận diện [HỒI SINH TẠI CHỖ] bằng Grayscale + White-Mask (fix lỗi trượt hồi sinh).\n\n"
-            "★ Bản v1.2.4\n"
-            "• Tự đóng Popup che Sảnh ngay khi vừa thoát ải / đổi nhân vật.\n"
-            "• Nâng vòng quét vào ải lên 40s chống mất lượt / chạy double lượt khi bấm Chuẩn Bị sớm.\n"
-            "• Chống bấm hụt nút CHUẨN BỊ & sửa lỗi ESC lần 2 bật Menu Sảnh khi hủy ghép trận.\n"
-            "• Tích hợp Hộp Đen Giám Sát (core/debug_logs/).\n\n"
-            "★ Bản v1.2.3\n"
-            "• Chuyển thoát ải Chinh Phạt & Ngục Tối sang bấm trực tiếp Icon Cửa Thoát Ải → XÁC NHẬN (nhanh hơn ~10s/lượt, bỏ hẳn ESC & Bánh răng trong ải).\n\n"
-            "★ Bản v1.2.2\n"
-            "• Sửa lỗi bấm 2 lần ESC làm đóng ngược Menu & nới rộng vùng quét TRANG BỊ / KỸ NĂNG.\n"
-            "• Chuẩn hóa tọa độ XÁC NHẬN (880, 525) / HỦY (475, 525) và sửa lỗi nhận nhầm bảng thoát an toàn thành cảnh báo.\n\n"
-            "★ Bản v1.2.1\n"
-            "• Bỏ giới hạn chờ Boss 60s → chờ tới khi thấy bảng thưởng mới thoát; tự bấm Hồi Sinh Tại Chỗ nếu bị Boss đánh bại.\n"
-            "• Chống thoát non mất thưởng (tự bấm HỦY nếu vô tình hiện cảnh báo thoát giữa trận).\n"
-            "• Giữ quy trình chạy ổn định: xong hết từng NV rồi mới đổi sang NV kế tiếp.\n\n"
-            "★ Bản v1.2.0\n"
-            "• Nâng cấp tự nhận diện màn hình (Sảnh, Chọn NV, Lối Chơi, Đầu Ải, Bảng Thưởng, Chiến Thắng) → chạy nhanh hơn và hạn chế tối đa lệch thao tác.\n"
-            "• Thoát ải 2 lớp an toàn: nếu ESC lỗi sẽ tự thoát bằng nút Cửa Thoát Ải.\n"
-            "• Thêm tùy chọn Lọc 4 Bot cho CP/Ngục (riêng Cõi luôn lọc 4 Bot).\n\n"
-            "★ Bản v1.1.0\n"
-            "• Hỗ trợ chạy 4 giai đoạn nối tiếp (CP → Ngục → Cõi → Daily) tự quay về Slot 1.\n"
-            "• Tự Mua Giấy Phép trước khi đi CP/Ngục (mỗi con chỉ mua 1 lần).\n"
-            "• Sửa lỗi mất click khi chạy nhiều nhân vật & thêm nút Hướng Dẫn / Cập Nhật.\n\n"
-            "★ Bản v1.0.8 – v1.0.9\n"
-            "• Thêm Daily Gửi Bán Vàng (x8) & Mua Giấy Phép Hạm Đội.\n"
-            "• Thêm cột Cõi Hư Không vào bảng 12 slot; đổi phím tắt F5 (Pause) & F12 (Dừng).\n"
+            "• Thêm nhận diện kết thúc ải qua nút [Tố cáo] (hoạt động cả khi hết pin).\n"
+            "• Sửa lỗi chọn tab Thánh Đường Băng & thoát menu phòng chờ an toàn.\n"
         )
 
         log_box.insert("1.0", history)

@@ -1,7 +1,7 @@
 {
-  "version": "1.3.3",
-  "updated_at": "2026-12-21",
-  "changelog": "Sửa chạy lại lượt khi gặp Sổ Tay Trưởng Thành (cờ so_tay_detected_during_exit + đóng bằng ESC & X (1227,156), tích hợp vào mục 13); mục 13 chạy W 35s + chống kẹt đá mỗi 25s + retry khi quá 300s; Cõi Hư Không áp dụng Bước 4b mới (W+D 4s -> W+A 1.5s -> W 3.5s) và Boss 1->2 giữ W + Shift x4.",
+  "version": "1.3.4",
+  "updated_at": "2026-12-22",
+  "changelog": "Làm lại quy trình Cày Clone Vàng (mục 12 & 13) và Cõi Hư Không; nâng cấp nhận diện vào/thoát ải (tránh kẹt Sảnh & Cột Thủy Tinh).",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"
