@@ -1059,7 +1059,7 @@ class SeriaEngineV2:
                 _, mx, _, _ = cv2.minMaxLoc(res)
                 if mx > best:
                     best = float(mx)
-            if best >= threshold:
+            if best >= (max(threshold, 0.78) if tpl_name == "rank_to_cao" else threshold):
                 return True, best, tpl_name
         return False, 0.0, ""
 
@@ -3221,7 +3221,7 @@ class SeriaEngineV2:
                 _, mx, _, _ = cv2.minMaxLoc(res)
                 if mx > best:
                     best = float(mx)
-            if best >= threshold:
+            if best >= (max(threshold, 0.78) if tpl_name == "rank_to_cao" else threshold):
                 return True, best, tpl_name
         return False, 0.0, ""
 
@@ -3496,15 +3496,16 @@ class SeriaEngineV2:
         - Tự lách đá mỗi 25.0s; phát hiện Bảng Thưởng -> Tắt (1095, 735) x2 (2.0s/nhịp) -> Thoát về Sảnh.
         Trả về: "ok", "so_tay", hoặc "timeout".
         """
-        self.log("-> Chạy 1 mạch [W] 35.0s tới Boss (bấm [V] & [Shift] liên tục)...")
+        self.log("-> Chạy 1 mạch [W] 35.0s tới Boss (bấm [V], [Shift] & [Space] liên tục)...")
         self.force_foreground()
         pydirectinput.keyDown("w")
         t_run_boss = time.time()
         try:
             while time.time() - t_run_boss < 35.0:
                 self.check_hotkeys()
-                self.press_key("shift", hold=0.08, delay=0.10)
-                self.press_key("v", hold=0.08, delay=0.30)
+                self.press_key("shift", hold=0.06, delay=0.06)
+                self.press_key("space", hold=0.06, delay=0.06)
+                self.press_key("v", hold=0.06, delay=0.20)
         finally:
             self.release_movement_keys()
             time.sleep(0.15)
@@ -3526,7 +3527,7 @@ class SeriaEngineV2:
         already_in_lobby = False
         saw_so_tay = False
         bk_idx = 0
-        while time.time() - t_wait < 300.0:
+        while self.is_running:
             self.check_hotkeys()
             found_rew, sc_rew, matched_rew = self.is_dungeon_reward_open(threshold=0.66)
             if not found_rew:
@@ -3699,17 +3700,17 @@ class SeriaEngineV2:
             return False
 
     def _ldplayer_auto_ready_loop(self, stop_event, ld_count=1):
-        """Luồng nền quét 1-3 tab LDPlayer: chỉ cần thấy bảng CHUẨN BỊ là bấm CHUẨN BỊ ngầm."""
+        """Luồng nền quét tất cả tab LDPlayer đang online: thấy bảng CHUẨN BỊ là bấm CHUẨN BỊ ngầm."""
         adb_exe = self._find_ld_adb_exe()
-        devs = self._get_ld_devices(adb_exe, limit=ld_count)
-        self.log(f"-> [ADB LDPlayer] Khởi động luồng ngầm ({adb_exe}) | Tìm thấy {len(devs)}/{ld_count} tab: {devs}")
+        devs = self._get_ld_devices(adb_exe, limit=10)
+        self.log(f"-> [ADB LDPlayer] Khởi động luồng ngầm ({adb_exe}) | Đang thấy {len(devs)} tab online (cấu hình {ld_count}): {devs}")
         if not devs:
             self.log("[!] Chưa thấy tab LDPlayer nào qua ADB -> Hãy vào Settings -> Other settings -> bật 'ADB debugging: Open local connection' trên LDPlayer!")
         last_tap_ts = {}
         last_scan_devs = time.time()
         while self.is_running and not stop_event.is_set():
-            if (not devs or len(devs) < ld_count) and (time.time() - last_scan_devs >= 4.0):
-                devs = self._get_ld_devices(adb_exe, limit=ld_count)
+            if time.time() - last_scan_devs >= 4.0:
+                devs = self._get_ld_devices(adb_exe, limit=10)
                 last_scan_devs = time.time()
             for ser in devs:
                 if not self.is_running or stop_event.is_set():
@@ -5557,17 +5558,17 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.4 (Mới nhất)\n"
+            "★ Bản v1.3.5 (Mới nhất)\n"
+            "• Cày Clone Vàng (mục 12 & 13): Chạy 35.0s kết hợp spam Space + Shift + V, bỏ giới hạn 300s để tránh thoát non, siết ngưỡng nút [Tố cáo] chống thoát sớm.\n"
+            "• LDPlayer ADB: Tự động quét toàn bộ tab LDPlayer đang online (không bị bỏ sót tab thứ 2/3).\n\n"
+            "★ Bản v1.3.4\n"
             "• Quy trình Cày Clone Vàng (mục 12) được làm lại đồng bộ theo luồng chạy thẳng tới Boss (bấm Tab + V, không dùng kỹ năng).\n"
             "• Sửa lỗi thoát ải qua Cột Thủy Tinh & tránh nhận nhầm đang trong ải khi đứng ở Sảnh.\n"
             "• Nhận diện bảng thưởng nhạy hơn cho Chinh Phạt & Ngục Tối.\n\n"
             "★ Bản v1.3.3\n"
             "• Quy trình chạy Cõi Hư Không được làm lại (tối ưu lộ trình tới Bãi quái & Boss 2).\n"
             "• Quy trình Cày Clone Vàng + LDPlayer được làm lại (chạy thẳng tới Boss, tự chống kẹt & chạy lại lượt).\n"
-            "• Tự đóng [Sổ Tay Trưởng Thành] và chạy lại lượt cho cả Cõi lẫn Cày Clone Vàng.\n\n"
-            "★ Bản v1.3.2\n"
-            "• Thêm nhận diện kết thúc ải qua nút [Tố cáo] (hoạt động cả khi hết pin).\n"
-            "• Sửa lỗi chọn tab Thánh Đường Băng & thoát menu phòng chờ an toàn.\n"
+            "• Tự đóng [Sổ Tay Trưởng Thành] và chạy lại lượt cho cả Cõi lẫn Cày Clone Vàng.\n"
         )
 
         log_box.insert("1.0", history)
