@@ -3490,18 +3490,18 @@ class SeriaEngineV2:
     def _run_dai_te_ac_hoa_dungeon_core(self, attack_boss=True):
         """
         Luồng đánh bên trong ải Đại Tế Ác Hóa (dùng chung cho mục 12 & mục 13):
-        - Chạy 1 mạch W 35.0s tới Boss (bấm V & Shift liên tục).
+        - Chạy 1 mạch W 40.0s tới Boss (bấm V, Shift & Space liên tục).
         - Nếu `attack_boss=True` (mục 13 LDPlayer): Tab khóa mục tiêu -> spam E, 1, 2, 3, 4, 5, V liên tục.
         - Nếu `attack_boss=False` (mục 12 với Bot): không đánh chiêu, chỉ bấm V liên tục chờ Bot dọn Boss.
         - Tự lách đá mỗi 25.0s; phát hiện Bảng Thưởng -> Tắt (1095, 735) x2 (2.0s/nhịp) -> Thoát về Sảnh.
         Trả về: "ok", "so_tay", hoặc "timeout".
         """
-        self.log("-> Chạy 1 mạch [W] 35.0s tới Boss (bấm [V], [Shift] & [Space] liên tục)...")
+        self.log("-> Chạy 1 mạch [W] 40.0s tới Boss (bấm [V], [Shift] & [Space] liên tục)...")
         self.force_foreground()
         pydirectinput.keyDown("w")
         t_run_boss = time.time()
         try:
-            while time.time() - t_run_boss < 35.0:
+            while time.time() - t_run_boss < 40.0:
                 self.check_hotkeys()
                 self.press_key("shift", hold=0.06, delay=0.06)
                 self.press_key("space", hold=0.06, delay=0.06)
@@ -5558,16 +5558,14 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.6 (Mới nhất)\n"
+            "★ Bản v1.3.7 (Mới nhất)\n"
+            "• Cày Clone Vàng (mục 12 & 13): Tăng thời gian chạy 1 mạch tới Boss lên 40.0s (W + Shift + Space + V).\n\n"
+            "★ Bản v1.3.6\n"
             "• Cõi Hư Không: Sửa triệt để lỗi không chạy lại lượt khi bị văng gặp [Sổ Tay Trưởng Thành] ở Bước 16.\n"
             "• Tối ưu lộ trình Cõi (Chặng 4b & Bước 5): W+D 4.0s (spam V) -> W 3.5s (spam Space), bỏ A/D thừa & giảm chờ còn 5.0s.\n\n"
             "★ Bản v1.3.5\n"
-            "• Cày Clone Vàng (mục 12 & 13): Chạy 35.0s kết hợp spam Space + Shift + V, bỏ giới hạn 300s để tránh thoát non, siết ngưỡng nút [Tố cáo] chống thoát sớm.\n"
-            "• LDPlayer ADB: Tự động quét toàn bộ tab LDPlayer đang online (không bị bỏ sót tab thứ 2/3).\n\n"
-            "★ Bản v1.3.4\n"
-            "• Quy trình Cày Clone Vàng (mục 12) được làm lại đồng bộ theo luồng chạy thẳng tới Boss (bấm Tab + V, không dùng kỹ năng).\n"
-            "• Sửa lỗi thoát ải qua Cột Thủy Tinh & tránh nhận nhầm đang trong ải khi đứng ở Sảnh.\n"
-            "• Nhận diện bảng thưởng nhạy hơn cho Chinh Phạt & Ngục Tối.\n"
+            "• Cày Clone Vàng (mục 12 & 13): Chạy kết hợp spam Space + Shift + V, bỏ giới hạn 300s để tránh thoát non, siết ngưỡng nút [Tố cáo] chống thoát sớm.\n"
+            "• LDPlayer ADB: Tự động quét toàn bộ tab LDPlayer đang online (không bị bỏ sót tab thứ 2/3).\n"
         )
 
         log_box.insert("1.0", history)

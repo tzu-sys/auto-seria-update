@@ -1,7 +1,7 @@
 {
-  "version": "1.3.6",
+  "version": "1.3.7",
   "updated_at": "2026-12-23",
-  "changelog": "Cõi Hư Không: sửa lỗi không tự chạy lại khi văng gặp [Sổ Tay Trưởng Thành] ở Bước 16 (bỏ spam click (683,520) khi hết giờ) & tối ưu Chặng 4b/Bước 5 (W+D 4s spam V -> W 3.5s spam Space, bỏ A/D thừa, giảm chờ 5s).",
+  "changelog": "Cày Clone Vàng (mục 12 & 13): tăng thời gian chạy 1 mạch tới Boss lên 40.0s (W + Shift + Space + V).",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"
