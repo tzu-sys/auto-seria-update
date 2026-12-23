@@ -1891,7 +1891,7 @@ class SeriaEngineV2:
         steer_d_seconds=2.0,
         wait_mob_seconds=7.5,
         left_a_seconds=0.5,
-        left_wait_after_seconds=10.0,
+        left_wait_after_seconds=5.0,
         v_wait_seconds=2.0,
         fly_straight_seconds=12.0,
         fly_steer_a_seconds=1.0,
@@ -2052,29 +2052,21 @@ class SeriaEngineV2:
             time.sleep(0.1)
             pydirectinput.keyUp("shift")
 
-            self.log("-> [Bước 4b] W+D (4.0s) -> thả D -> W+A (1.5s) -> thả A đi thẳng W (3.5s) -> thẳng Bãi quái...")
+            self.log("-> [Bước 4b] W+D (4.0s, spam V) -> thả D đi thẳng W (3.5s, spam Space) -> thẳng Bãi quái...")
             pydirectinput.keyDown("w")
             pydirectinput.keyDown("d")
             try:
                 t_wd = time.time()
                 while time.time() - t_wd < 4.0:
                     self.check_hotkeys()
-                    time.sleep(0.05)
+                    self.press_key("v", hold=0.06, delay=0.18)
             finally:
                 pydirectinput.keyUp("d")
-            pydirectinput.keyDown("a")
-            try:
-                t_wa = time.time()
-                while time.time() - t_wa < 1.5:
-                    self.check_hotkeys()
-                    time.sleep(0.05)
-            finally:
-                pydirectinput.keyUp("a")
             try:
                 t_w_extra = time.time()
                 while time.time() - t_w_extra < 3.5:
                     self.check_hotkeys()
-                    time.sleep(0.05)
+                    self.press_key("space", hold=0.06, delay=0.12)
             finally:
                 pydirectinput.keyUp("w")
         finally:
@@ -2088,25 +2080,16 @@ class SeriaEngineV2:
             self.check_hotkeys()
             time.sleep(0.5)
 
-        # 5. Đợi 5.0s ổn định -> Bấm D 0.5s -> Giữ Shift 3.0s khởi động ván -> Bấm Space -> Nhấp giữ A 0.5s -> Thả phím rồi đợi 10.0s
+        # 5. Đợi 5.0s ổn định -> Giữ Shift 3.0s khởi động ván -> Bấm Space -> Đợi 10.0s (bỏ D 0.5s & A 0.5s)
         self.log("-> Đợi thêm 5.0s ổn định vị trí...")
         t_wait_stab = time.time()
         while time.time() - t_wait_stab < 5.0:
             self.check_hotkeys()
             time.sleep(0.2)
-        self.log("-> Bấm giữ [D] 0.5s trước khi bật ván...")
-        pydirectinput.keyDown("d")
-        time.sleep(0.5)
-        pydirectinput.keyUp("d")
-        time.sleep(0.1)
         self.activate_hoverboard(hold_seconds=3.0)
         self.log("-> Bấm phím [Space]...")
         self.press_key('space', hold=0.2, delay=0.1)
-        self.log(f"-> Nhấp giữ phím [A] sang trái khoảng {left_a_seconds:.1f}s...")
-        pydirectinput.keyDown("a")
-        time.sleep(left_a_seconds)
-        pydirectinput.keyUp("a")
-        self.log(f"-> Đã thả phím [A]: Đợi {left_wait_after_seconds:.1f}s trước khi căn góc nhìn...")
+        self.log(f"-> Đợi {left_wait_after_seconds:.1f}s trước khi căn góc nhìn...")
         t_wait_a = time.time()
         while time.time() - t_wait_a < left_wait_after_seconds:
             self.check_hotkeys()
@@ -2223,7 +2206,7 @@ class SeriaEngineV2:
             steer_d_seconds=2.0,
             wait_mob_seconds=7.5,
             left_a_seconds=0.5,
-            left_wait_after_seconds=10.0,
+            left_wait_after_seconds=5.0,
             v_wait_seconds=2.0,
             fly_straight_seconds=12.0,
             fly_steer_a_seconds=1.0,
@@ -3121,10 +3104,18 @@ class SeriaEngineV2:
                         self.log(f"-> [HỒI SINH] Phát hiện bị Boss đánh bại (score={r_score:.2f}) -> Bấm [HỒI SINH TẠI CHỖ] ({rx}, {ry})!")
                         self.click(rx, ry, delay=1.2, move_wait=0.20, label="Hồi sinh tại chỗ")
                         continue
-                    if elapsed > 10.0 and self.is_lobby_loaded(threshold=0.62)[0]:
-                        self.log("-> [OK] Phát hiện phó bản Cõi đã tự đóng về Sảnh Chính!")
-                        victory_seen = True
-                        break
+                    if elapsed > 10.0:
+                        ok_book, sc_book = self.is_so_tay_truong_thanh_open(threshold=0.68)
+                        if ok_book:
+                            self.release_movement_keys()
+                            self.log(f"-> [!] Bị văng ra ngoài kèm [Sổ Tay Trưởng Thành] (score={sc_book:.2f}) -> Đóng bảng & chạy lại lượt!")
+                            self.so_tay_detected_during_exit = True
+                            self._close_so_tay_truong_thanh()
+                            return True
+                        if self.is_lobby_loaded(threshold=0.62)[0]:
+                            self.log("-> [OK] Phát hiện phó bản Cõi đã tự đóng về Sảnh Chính!")
+                            victory_seen = True
+                            break
 
                 w_interval = 3.0 if simple_w_3s else 10.0
                 w_dur = 0.45 if simple_w_3s else 2.0
@@ -3159,6 +3150,15 @@ class SeriaEngineV2:
                 self.log("-> Bảng Chiến Thắng vẫn còn -> Bấm thêm 1 lần (683, 735) đóng hẳn...")
                 self.click(683, 735, delay=0.8, move_wait=0.20, label="Tắt hẳn bảng Chiến Thắng Cõi")
             self.wait_for_lobby_loaded(min_wait=3.0, timeout=22.0, stable_hits=2, post_buffer=1.2)
+        elif use_victory_detect and not victory_seen:
+            if self.is_so_tay_truong_thanh_open(threshold=0.68)[0]:
+                self.log("-> [!] Hết giờ & phát hiện [Sổ Tay Trưởng Thành] -> Đóng bảng & chạy lại lượt!")
+                self.so_tay_detected_during_exit = True
+                self._close_so_tay_truong_thanh()
+                return True
+            self.log("-> [Cảnh báo] Hết giờ chờ [CHIẾN THẮNG] Cõi -> Thoát về Sảnh & chạy lại lượt này!")
+            self.reload_current_char_to_lobby(use_smart_vision=True)
+            return False
         else:
             # 2. Tap liên tục chuột vào khoảng giữa màn hình hơi xuống dưới (683, 520) để thoát ải
             self.log("-> Tap liên tục chuột vào vị trí giữa-dưới màn hình (683, 520) để thoát ải...")
@@ -5558,17 +5558,16 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.5 (Mới nhất)\n"
+            "★ Bản v1.3.6 (Mới nhất)\n"
+            "• Cõi Hư Không: Sửa triệt để lỗi không chạy lại lượt khi bị văng gặp [Sổ Tay Trưởng Thành] ở Bước 16.\n"
+            "• Tối ưu lộ trình Cõi (Chặng 4b & Bước 5): W+D 4.0s (spam V) -> W 3.5s (spam Space), bỏ A/D thừa & giảm chờ còn 5.0s.\n\n"
+            "★ Bản v1.3.5\n"
             "• Cày Clone Vàng (mục 12 & 13): Chạy 35.0s kết hợp spam Space + Shift + V, bỏ giới hạn 300s để tránh thoát non, siết ngưỡng nút [Tố cáo] chống thoát sớm.\n"
             "• LDPlayer ADB: Tự động quét toàn bộ tab LDPlayer đang online (không bị bỏ sót tab thứ 2/3).\n\n"
             "★ Bản v1.3.4\n"
             "• Quy trình Cày Clone Vàng (mục 12) được làm lại đồng bộ theo luồng chạy thẳng tới Boss (bấm Tab + V, không dùng kỹ năng).\n"
             "• Sửa lỗi thoát ải qua Cột Thủy Tinh & tránh nhận nhầm đang trong ải khi đứng ở Sảnh.\n"
-            "• Nhận diện bảng thưởng nhạy hơn cho Chinh Phạt & Ngục Tối.\n\n"
-            "★ Bản v1.3.3\n"
-            "• Quy trình chạy Cõi Hư Không được làm lại (tối ưu lộ trình tới Bãi quái & Boss 2).\n"
-            "• Quy trình Cày Clone Vàng + LDPlayer được làm lại (chạy thẳng tới Boss, tự chống kẹt & chạy lại lượt).\n"
-            "• Tự đóng [Sổ Tay Trưởng Thành] và chạy lại lượt cho cả Cõi lẫn Cày Clone Vàng.\n"
+            "• Nhận diện bảng thưởng nhạy hơn cho Chinh Phạt & Ngục Tối.\n"
         )
 
         log_box.insert("1.0", history)

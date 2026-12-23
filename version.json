@@ -1,7 +1,7 @@
 {
-  "version": "1.3.5",
-  "updated_at": "2026-12-22",
-  "changelog": "Cày Clone Vàng (12 & 13): chạy 35s kèm spam Space + Shift + V, bỏ giới hạn 300s tránh thoát non, siết ngưỡng nút [Tố cáo] (0.78) và quét toàn bộ tab LDPlayer online.",
+  "version": "1.3.6",
+  "updated_at": "2026-12-23",
+  "changelog": "Cõi Hư Không: sửa lỗi không tự chạy lại khi văng gặp [Sổ Tay Trưởng Thành] ở Bước 16 (bỏ spam click (683,520) khi hết giờ) & tối ưu Chặng 4b/Bước 5 (W+D 4s spam V -> W 3.5s spam Space, bỏ A/D thừa, giảm chờ 5s).",
   "files": [
     "auto_seria_v2_stable.py",
     "item_templates_data.py"
