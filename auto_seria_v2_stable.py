@@ -202,6 +202,33 @@ COORDS = {
     "btn_tang_sl_thuong_hoi": (1190, 651), # Nút [+] tăng số lượng vật phẩm Thương Hội
     "btn_tra_tien_thuong_hoi": (1091, 720),# Nút [Trả tiền / Mua] Thương Hội
     "btn_xac_nhan_mua_thuong_hoi": (881, 526), # Nút [Xác nhận mua] vật phẩm Thương Hội
+
+    # --- Sự Kiện 50 Clone (Cici 1..6 -> Tạo NV -> Ngoại Ô -> Nhập Mã Mời) ---
+    "cici_main_bar": (683, 622),           # Dòng tên server Cici ở màn hình ngoài
+    "cici_tab_vietnam": (95, 290),         # Tab [Việt Nam] trong LIST SERVER
+    "cici_1": (482, 157),                  # Cici 01
+    "cici_2": (957, 156),                  # Cici 02
+    "cici_3": (482, 241),                  # Cici 03
+    "cici_4": (957, 241),                  # Cici 04
+    "cici_5": (482, 326),                  # Cici 05
+    "cici_6": (957, 326),                  # Cici 06
+    "solaplay_acc_1": (660, 265),          # Tài khoản đầu tiên trong bảng solaplay
+    "thay_roi_quy": (77, 434),             # Logo Class Thầy Rối Quỷ (liềm đỏ)
+    "tao_nv_bat_dau": (1110, 622),         # Nút BẮT ĐẦU khi tạo nhân vật
+    "dat_ten_input": (683, 510),           # Ô Nhấn nhập chữ (Đặt tên)
+    "dat_ten_xac_dinh": (683, 582),        # Nút XÁC ĐỊNH (Đặt tên)
+    "esc_trang_bi": (1160, 145),           # Mục TRANG BỊ trong menu ESC
+    "ao_khoi_dau": (1000, 195),            # Ô Áo Khởi Đầu trong túi Trang Bị
+    "trang_bi_mac": (740, 625),            # Nút MẶC trang bị
+    "tham_hiem_ngoai_o": (452, 462),       # Thẻ ải 1-1 Ngoại Ô trong Thám Hiểm
+    "khieu_chien_don": (1020, 560),        # Nút KHIÊU CHIẾN ĐƠN (Ngoại Ô)
+    "icon_hoat_dong": (510, 38),           # Icon Hoạt Động (Hộp quà) trên thanh trên thị trấn
+    "tab_ban_be_dong_hanh": (105, 560),    # Tab Bạn Bè Đồng Hành trong Hoạt Động
+    "btn_khoa_ma_moi": (1207, 173),        # Nút KHÓA MÃ MỜI
+    "input_ma_moi": (560, 382),            # Ô nhập mã mời
+    "btn_dan_ma_moi": (942, 382),          # Nút DÁN mã mời
+    "btn_chap_nhan_ma": (691, 530),        # Nút CHẤP NHẬN mã mời
+    "btn_xac_nhan_ma": (884, 495),         # Nút XÁC NHẬN nhận lời mời
 }
 
 
@@ -3385,9 +3412,11 @@ class SeriaEngineV2:
                 self.check_hotkeys()
                 self.press_key('p', hold=0.07, delay=0.15)
 
-        # Di chuyển thẳng khoảng 6s rồi ngừng chạy theo yêu cầu (Bản 00:27 ổn định)
-        self.log("-> Đang trong ải: Di chuyển thẳng (giữ W ~6s) & bấm P bỏ qua cutscene...")
-        self.move_forward_continuous(seconds=6.0, press_p_interval=0.75)
+        # Di chuyển thẳng 2.0s -> nhấp D nhẹ 0.22s (vào vòng sáng lệch phải) -> đi thẳng tiếp 4.0s (kèm bấm P skip cutscene)
+        self.log("-> Đang trong ải: Đi thẳng W 2.0s -> bấm D nhẹ (0.22s) -> đi thẳng W 4.0s (kèm P)...")
+        self.move_forward_continuous(seconds=2.0, press_p_interval=0.75)
+        self.press_key('d', hold=0.22, delay=0.05)
+        self.move_forward_continuous(seconds=4.0, press_p_interval=0.75)
 
         if use_reward_detect:
             self.wait_for_dungeon_reward_and_close(stage_label="Chinh Phạt", press_p=True, timeout=300.0)
@@ -3985,8 +4014,8 @@ class SeriaEngineV2:
                 return True
         return False
 
-    def run_test_50_clone_once(self):
-        """Test 50 Clone: Ải 1 (Ngoại Ô) -> Tiếp tục khiêu chiến -> Ải 2 (Boss + Q/E -> --:--) -> Khiêu chiến lại -> Thoát."""
+    def run_test_50_clone_once(self, stage2_turns=5):
+        """Test 50 Clone: Ải 1 (Ngoại Ô) -> Tiếp tục khiêu chiến -> Ải 2 (Boss + Q/E -> --:--) -> Khiêu chiến lại `stage2_turns` lần -> Thoát."""
         self.log("\n=== [TEST 50 CLONE: NGOẠI Ô -> BOSS -> KHIÊU CHIẾN LẠI] ===")
         self.force_foreground()
         time.sleep(0.3)
@@ -4038,8 +4067,8 @@ class SeriaEngineV2:
         if not crystal_found:
             crystal_found = self._walk_to_crystal_pillar(max_seconds=10.0)
         if not crystal_found:
-            self.log("[!] Chưa thấy Cột Thủy Tinh ở Ải 1 -> Dừng test!")
-            return False
+            self.log("-> [Fallback Ellie] Chưa bắt được mẫu Cột Thủy Tinh (bị hình Ellie che?) -> Bấm [Tiếp tục khiêu chiến] (1006, 360) + [F] x2...")
+            self.click(1006, 360, delay=0.6, move_wait=0.20, label="Tiếp tục khiêu chiến (Ellie)")
 
         # --- CHUYỂN TIẾP SANG ẢI 2 ---
         self.log("-> [Chuyển Ải 2] Tap 2 lần vào [Tiếp tục khiêu chiến] (F) & xác nhận...")
@@ -4083,8 +4112,8 @@ class SeriaEngineV2:
         if not self.is_crystal_pillar_open(threshold=0.68)[0]:
             self._walk_to_crystal_pillar(max_seconds=10.0)
 
-        # --- KHIÊU CHIẾN LẠI (LẦN 2+) ĐẾN KHI HẾT LƯỢT -> THOÁT ẢI ---
-        for repeat_idx in range(2, 6):
+        # --- KHIÊU CHIẾN LẠI (LẦN 2+) ĐẾN KHI ĐỦ `stage2_turns` HOẶC HẾT LƯỢT -> THOÁT ẢI ---
+        for repeat_idx in range(2, max(2, int(stage2_turns) + 1)):
             if not self.is_crystal_pillar_open(threshold=0.65)[0]:
                 break
             self.log(f"-> [Ải 2 - Lần {repeat_idx}] Bấm [E] (Khiêu chiến lại) -> Xác nhận (849, 533)...")
@@ -4111,6 +4140,228 @@ class SeriaEngineV2:
         if self.is_crystal_pillar_open(threshold=0.68)[0]:
             self.log("-> Hoàn tất lượt test -> Bấm [C] Thoát Phó Bản!")
             self.press_key("c", hold=0.12, delay=1.0)
+        return True
+
+    # --------------------------------------------------------------------------
+    # SỰ KIỆN 50 CLONE: CHỌN CICI -> TẠO NV -> ĐẶT TÊN -> NGOẠI Ô -> NHẬP MÃ MỜI
+    # --------------------------------------------------------------------------
+    def _clone_paste_text(self, text_val):
+        """Copy `text_val` vào clipboard Windows rồi dán bằng Ctrl+V (fallback gõ từng ký tự)."""
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            r.clipboard_clear()
+            r.clipboard_append(str(text_val))
+            r.update()
+            r.destroy()
+            time.sleep(0.15)
+            pydirectinput.keyDown("ctrl")
+            time.sleep(0.05)
+            pydirectinput.press("v")
+            time.sleep(0.05)
+            pydirectinput.keyUp("ctrl")
+            return True
+        except Exception:
+            for ch in str(text_val):
+                self.press_key(ch, hold=0.04, delay=0.05)
+            return False
+
+    def _clone_skip_cutscene_if_any(self, max_wait=6.0):
+        """Quét [P Bỏ qua] trong tối đa `max_wait` giây; nếu thấy thì bấm P + xác nhận (849, 533)."""
+        t0 = time.time()
+        skipped = False
+        while time.time() - t0 < max_wait:
+            self.check_hotkeys()
+            if self.is_cutscene_skip_open(threshold=0.62)[0]:
+                self.log("-> [50 Clone] Thấy [P Bỏ qua] -> Bấm [P] + Xác nhận (849, 533)!")
+                self.press_key("p", hold=0.08, delay=0.35)
+                self.click(849, 533, delay=0.7, move_wait=0.15, label="Xác nhận bỏ qua")
+                skipped = True
+                time.sleep(0.35)
+            else:
+                if skipped:
+                    break
+                time.sleep(0.30)
+        return skipped
+
+    def _clone_dismiss_tang_cap_if_any(self):
+        if self.is_tang_cap_open(threshold=0.65)[0]:
+            self.log("-> [50 Clone] Phát hiện bảng [TĂNG CẤP] -> Bấm bỏ qua (683, 500)...")
+            self.click(683, 500, delay=0.8, move_wait=0.15, label="Đóng bảng Tăng Cấp")
+            return True
+        return False
+
+    def _clone_walk_wv_until_p(self, max_seconds=15.0, label="Đi tới hội thoại"):
+        """Giữ W + tap V liên tục cho tới khi xuất hiện [P Bỏ qua], bấm P + xác nhận."""
+        self.log(f"-> [50 Clone - {label}] Giữ [W] + bấm [V] liên tục (tối đa {max_seconds:.0f}s)...")
+        pydirectinput.keyDown("w")
+        t0 = time.time()
+        found_p = False
+        try:
+            while time.time() - t0 < max_seconds:
+                self.check_hotkeys()
+                self._clone_dismiss_tang_cap_if_any()
+                if self.is_cutscene_skip_open(threshold=0.62)[0]:
+                    found_p = True
+                    break
+                self.press_key("v", hold=0.08, delay=0.35)
+        finally:
+            self.release_movement_keys()
+            time.sleep(0.15)
+        if found_p:
+            self.press_key("p", hold=0.08, delay=0.35)
+            self.click(849, 533, delay=0.8, move_wait=0.15, label=f"Xác nhận bỏ qua ({label})")
+        return found_p
+
+    def run_50_clone_from_naming(self, char_name, invite_code, stage2_turns=5):
+        """
+        Chạy từ bước Đặt Tên -> Bico -> Lên cấp 2 -> Mặc Áo Khởi Đầu -> Lumi -> Ngoại Ô ->
+        cày ải 2 (`stage2_turns` lần) -> Hoạt Động (Bạn Bè Đồng Hành) nhập `invite_code` ->
+        ESC ra Sảnh -> Đổi tài khoản (solaplay acc 1).
+        """
+        self.log(f"\n=== [50 CLONE: ĐẶT TÊN '{char_name}' -> LV10 -> MÃ MỜI '{invite_code}'] ===")
+        self.force_foreground()
+
+        # 1. Đặt tên nhân vật
+        self.log(f"-> [Bước Đặt Tên] Nhập tên '{char_name}' & bấm XÁC ĐỊNH...")
+        self.click_coord("dat_ten_input", delay=0.5, move_wait=0.20)
+        self._clone_paste_text(char_name)
+        self._sleep_hotkeys(0.4)
+        self.click_coord("dat_ten_xac_dinh", delay=1.8, move_wait=0.20)
+
+        # 2. Nói chuyện tiếp với Bico -> bấm P bỏ qua -> Lên cấp 2
+        self._clone_skip_cutscene_if_any(max_wait=7.0)
+        self._sleep_hotkeys(1.5)
+        self._clone_dismiss_tang_cap_if_any()
+        self.click(683, 500, delay=0.8, move_wait=0.15, label="Bỏ qua tăng cấp 2 (nếu có)")
+
+        # 3. Ellie hướng dẫn mặc trang bị: ESC -> Trang Bị -> Áo khởi đầu -> Mặc -> ESC
+        self.log("-> [Mặc Trang Bị] Bấm ESC -> Trang Bị -> Áo Khởi Đầu -> Mặc -> ESC...")
+        self.press_esc(delay=1.2)
+        self.click_coord("esc_trang_bi", delay=1.4, move_wait=0.22)
+        self.click_coord("ao_khoi_dau", delay=1.0, move_wait=0.22)
+        self.click_coord("trang_bi_mac", delay=1.0, move_wait=0.22)
+        self.press_esc(delay=1.0)
+        self._clone_dismiss_tang_cap_if_any()
+
+        # 4. Bấm V + W spam V tới khi gặp Lumi -> P bỏ qua -> Chuyển tới Thám Hiểm
+        self._clone_walk_wv_until_p(max_seconds=16.0, label="Hội thoại Lumi")
+        self._sleep_hotkeys(2.0)
+
+        # 5. Chọn Ngoại Ô -> Khiêu Chiến Đơn -> Vào ải
+        self.log("-> [Thám Hiểm] Chọn Ngoại Ô -> Khiêu Chiến Đơn...")
+        self.click_coord("tham_hiem_ngoai_o", delay=1.2, move_wait=0.22)
+        self.click_coord("khieu_chien_don", delay=1.2, move_wait=0.22)
+        self.wait_for_dungeon_entered(stage_label="Ngoại Ô (Clone)", min_wait=2.0, timeout=35.0, post_buffer=0.6)
+        self._clone_skip_cutscene_if_any(max_wait=5.0)
+
+        # 6. Chạy trong ải Ngoại Ô -> Boss & lặp ải 2 (`stage2_turns` lần)
+        self.run_test_50_clone_once(stage2_turns=stage2_turns)
+        self.wait_for_lobby_loaded(min_wait=2.5, timeout=25.0, stable_hits=2, post_buffer=1.0)
+        self._clone_dismiss_tang_cap_if_any()
+
+        # 7. Nhập mã mời sự kiện Bạn Bè Đồng Hành
+        code_clean = str(invite_code or "").strip()
+        if code_clean:
+            self.log(f"-> [Sự Kiện] Mở Hoạt Động -> Bạn Bè Đồng Hành -> Nhập mã '{code_clean}'...")
+            self.click_coord("icon_hoat_dong", delay=1.5, move_wait=0.22)
+            self.click_coord("tab_ban_be_dong_hanh", delay=1.2, move_wait=0.22)
+            self.click_coord("btn_khoa_ma_moi", delay=1.0, move_wait=0.22)
+            self.click_coord("input_ma_moi", delay=0.5, move_wait=0.20)
+            self._clone_paste_text(code_clean)
+            self._sleep_hotkeys(0.4)
+            self.click_coord("btn_chap_nhan_ma", delay=1.0, move_wait=0.22)
+            self.click_coord("btn_xac_nhan_ma", delay=1.5, move_wait=0.22)
+            self.press_esc(delay=1.0)
+            self.press_esc(delay=1.0)
+        else:
+            self.log("-> [Bỏ qua Mã Mời] Chưa nhập mã mời trong tab 50 Clone.")
+
+        # 8. Đổi tài khoản để sang Cici tiếp theo (ESC -> Cài đặt -> Đổi/Thoát tài khoản -> solaplay acc 1)
+        self.log("-> [Đổi Server/Tài khoản] Thoát ra màn hình ngoài chọn lại tài khoản đầu tiên...")
+        self.open_char_select_from_dungeon(use_char_select_detect=False)
+        self.press_esc(delay=1.5)
+        self.click(683, 500, delay=1.5, move_wait=0.20, label="Bấm màn hình hiện solaplay")
+        self.click_coord("solaplay_acc_1", delay=2.0, move_wait=0.22)
+        return True
+
+    def run_50_clone_single_cici(self, cici_num, char_name, invite_code, stage2_turns=5):
+        """Chạy trọn vẹn 1 Cici (1..6): Chọn Cici -> Skip intro -> Thoát hướng dẫn -> Thầy Rối Quỷ -> Đặt tên -> LV10 -> Mã mời."""
+        cici_key = f"cici_{int(cici_num)}"
+        self.log(f"\n=== [50 CLONE: BẮT ĐẦU CICI {cici_num} | TÊN '{char_name}'] ===")
+        self.force_foreground()
+
+        # 1. Chọn dòng server ở màn hình ngoài -> Tab Việt Nam -> Cici 1..6 -> bấm vào màn hình
+        self.click_coord("cici_main_bar", delay=1.2, move_wait=0.22)
+        self.click_coord("cici_tab_vietnam", delay=1.0, move_wait=0.22)
+        if cici_key in COORDS:
+            self.click_coord(cici_key, delay=1.5, move_wait=0.22)
+        self.click(683, 500, delay=2.0, move_wait=0.20, label="Vào màn hình giới thiệu")
+
+        # 2. Chờ load & bấm P bỏ qua intro -> Giao diện chiến đấu -> Thoát ải bằng Icon Cửa trên
+        self._clone_skip_cutscene_if_any(max_wait=20.0)
+        if self.wait_for_dungeon_entered(stage_label="Hướng dẫn đầu game", min_wait=1.5, timeout=25.0, post_buffer=0.5):
+            self.log("-> [50 Clone] Thoát ải hướng dẫn chiến đấu bằng Icon Cửa (765, 72)...")
+            self._safe_exit_via_door_icon()
+
+        # 3. Màn hình Tạo Nhân Vật: Chọn Thầy Rối Quỷ (liềm đỏ) -> Bắt đầu
+        self._sleep_hotkeys(3.0)
+        self.log("-> [Tạo Nhân Vật] Chọn Thầy Rối Quỷ (77, 434) -> Bắt đầu (1110, 622)...")
+        self.click_coord("thay_roi_quy", delay=2.0, move_wait=0.22)
+        self.click_coord("tao_nv_bat_dau", delay=2.5, move_wait=0.22)
+
+        # 4. Đợi load tân thủ (có P thì bấm P bỏ qua, không có thì đợi tới Ellie)
+        self._clone_skip_cutscene_if_any(max_wait=18.0)
+
+        # 5. Dùng W + V tới Ellie -> P bỏ qua -> Đợi 1.8s Chương 1 -> W + V 5s + Space x2 + Shift x1 -> Pico (P)
+        self._clone_walk_wv_until_p(max_seconds=15.0, label="Hội thoại Ellie")
+        self._sleep_hotkeys(1.8)
+
+        self.log("-> [50 Clone] W + V 5.0s -> Space x2 + Shift x1 -> tới Pico...")
+        pydirectinput.keyDown("w")
+        t_ch1 = time.time()
+        try:
+            while time.time() - t_ch1 < 5.0:
+                self.check_hotkeys()
+                self.press_key("v", hold=0.08, delay=0.35)
+        finally:
+            self.release_movement_keys()
+        self.press_key("space", hold=0.08, delay=0.25)
+        self.press_key("space", hold=0.08, delay=0.25)
+        self.press_key("shift", hold=0.10, delay=0.35)
+
+        self._clone_walk_wv_until_p(max_seconds=14.0, label="Hội thoại Pico")
+        self._sleep_hotkeys(1.0)
+
+        # 6. Đặt tên -> LV10 -> Mã mời -> Đổi tài khoản
+        return self.run_50_clone_from_naming(char_name=char_name, invite_code=invite_code, stage2_turns=stage2_turns)
+
+    def run_50_clone_session(self, invite_code="", stage2_turns=5, base_name="tzu", start_idx=1, cici_start=1, cici_end=6, on_clone_done=None):
+        """Chạy liên hoàn từ Cici `cici_start` đến `cici_end` với tên tự tăng `base_name + idx`."""
+        cici_start = max(1, min(6, int(cici_start)))
+        cici_end = max(cici_start, min(6, int(cici_end)))
+        cur_idx = max(1, int(start_idx))
+        base_clean = (base_name or "tzu").strip() or "tzu"
+        self.log(f"\n=== [BẮT ĐẦU 50 CLONE: CICI {cici_start}->{cici_end} | TÊN {base_clean}{cur_idx}+ | ẢI 2 x{stage2_turns}] ===")
+        for cici_num in range(cici_start, cici_end + 1):
+            self.check_hotkeys()
+            char_name = f"{base_clean}{cur_idx}"
+            ok = self.run_50_clone_single_cici(
+                cici_num=cici_num,
+                char_name=char_name,
+                invite_code=invite_code,
+                stage2_turns=stage2_turns,
+            )
+            if not ok:
+                self.log(f"[!] Dừng 50 Clone tại Cici {cici_num} ({char_name}).")
+                return False
+            cur_idx += 1
+            if on_clone_done:
+                try:
+                    on_clone_done(cur_idx)
+                except Exception:
+                    pass
+        self.log(f"[OK] Đã hoàn tất chuỗi Cici {cici_start}->{cici_end}!")
         return True
 
     # --------------------------------------------------------------------------
@@ -4686,7 +4937,7 @@ class SeriaEngineV2:
         self.click_coord("btn_thoat_so", delay=1.6, move_wait=0.25, clicks=1)
         self.log("[OK] Đã nhận Quà Sổ Tay và tắt sổ về sảnh thành công!")
 
-    def run_daily_gui_ban_vang(self, sell_times=8):
+    def run_daily_gui_ban_vang(self, sell_times=8, gold_amount="50K Vàng"):
         """
         DAILY 10: GỬI BÁN VÀNG:
         1. Rút vàng thường từ Kho -> Thoát về sảnh (B)
@@ -4719,6 +4970,20 @@ class SeriaEngineV2:
         self.click_coord("btn_gui_ban", delay=2.0, move_wait=0.28, clicks=1)
         self.log("-> Bước 9: Chọn tab [Bán Vàng] (661, 116)...")
         self.click_coord("tab_ban_vang", delay=1.6, move_wait=0.25, clicks=1)
+
+        gold_sell_coords = {
+            "50K Vàng": (1110, 283),
+            "100K Vàng": (1110, 337),
+            "500K Vàng": (1110, 391),
+            "1M Vàng": (1110, 446),
+            "5 Triệu Vàng": (1110, 500),
+            "10M Vàng": (1110, 555),
+        }
+        chosen_amount = gold_amount if gold_amount in gold_sell_coords else "50K Vàng"
+        opt_x, opt_y = gold_sell_coords[chosen_amount]
+        self.log(f"-> Bước 9b: Mở dropdown chọn số lượng vàng (1110, 236) -> Chọn [{chosen_amount}] ({opt_x}, {opt_y})...")
+        self.click(1110, 236, delay=0.8, move_wait=0.22, label="dropdown_gold_amount", clicks=1)
+        self.click(opt_x, opt_y, delay=0.8, move_wait=0.22, label=f"gold_amount_{chosen_amount}", clicks=1)
 
         for idx in range(1, sell_times + 1):
             self.check_hotkeys()
@@ -5129,8 +5394,15 @@ class AutoSeriaV2App:
             "cay_clone_vang_ld": tk.BooleanVar(value=False),
         }
         self.cay_clone_vang_times_var = tk.IntVar(value=1)
+        self.gui_ban_vang_amount_var = tk.StringVar(value="50K Vàng")
         self.cay_clone_vang_ld_times_var = tk.IntVar(value=1)
         self.cay_clone_vang_ld_count_var = tk.IntVar(value=1)
+        self.clone_invite_code_var = tk.StringVar(value="")
+        self.clone_stage2_turns_var = tk.IntVar(value=5)
+        self.clone_base_name_var = tk.StringVar(value="tzu")
+        self.clone_name_idx_var = tk.IntVar(value=1)
+        self.clone_cici_start_var = tk.IntVar(value=1)
+        self.clone_cici_end_var = tk.IntVar(value=6)
 
         self.test_slot_var = tk.IntVar(value=2)
 
@@ -5228,9 +5500,11 @@ class AutoSeriaV2App:
         tab_main = ttk.Frame(nb)
         tab_daily = ttk.Frame(nb)
         tab_box = ttk.Frame(nb)
+        tab_clone = ttk.Frame(nb)
         nb.add(tab_main, text="  ⚙ Cấu Hình & Chạy  ")
         nb.add(tab_daily, text="  🎁 Tùy Chọn Daily  ")
         nb.add(tab_box, text="  💎 Hộp Tinh Thể & Chìa  ")
+        nb.add(tab_clone, text="  🌱 50 Clone  ")
 
         # TAB 1: CÀI ĐẶT CHUNG (2 DÒNG GỌN)
         top_bar = ttk.LabelFrame(tab_main, text=" Cài đặt chung & Phím tắt ")
@@ -5396,7 +5670,17 @@ class AutoSeriaV2App:
         ttk.Checkbutton(daily_card, text="7. Dùng Vé Sạp Bất Ngờ (Túi Đồ -> Chọn bài -> Chia sẻ)", variable=self.daily_opts["ve_sap"]).pack(anchor="w", padx=14, pady=6)
         ttk.Checkbutton(daily_card, text="8. Dùng Vé Số (Vé Mật Thất Lạc 5 vé)", variable=self.daily_opts["ve_so"]).pack(anchor="w", padx=14, pady=6)
         ttk.Checkbutton(daily_card, text="9. Mở Hộp Đổi 8 Chìa Khóa Raid (Túi Đồ -> Mở nhiều -> Đổi chìa)", variable=self.daily_opts["open_keys"]).pack(anchor="w", padx=14, pady=6)
-        ttk.Checkbutton(daily_card, text="10. Gửi Bán Vàng (Rút Vàng Thường Kho -> Menu -> Gửi Bán x8)", variable=self.daily_opts["gui_ban_vang"]).pack(anchor="w", padx=14, pady=6)
+        row_gui_ban_vang = ttk.Frame(daily_card)
+        row_gui_ban_vang.pack(anchor="w", fill="x", padx=14, pady=6)
+        ttk.Checkbutton(row_gui_ban_vang, text="10. Gửi Bán Vàng (Rút Vàng Thường Kho -> Menu -> Gửi Bán x8)", variable=self.daily_opts["gui_ban_vang"]).pack(side="left")
+        ttk.Label(row_gui_ban_vang, text="   Số lượng:").pack(side="left")
+        ttk.Combobox(
+            row_gui_ban_vang,
+            textvariable=self.gui_ban_vang_amount_var,
+            values=["50K Vàng", "100K Vàng", "500K Vàng", "1M Vàng", "5 Triệu Vàng", "10M Vàng"],
+            width=13,
+            state="readonly",
+        ).pack(side="left", padx=4)
         ttk.Checkbutton(daily_card, text="11. Mua Giấy Phép (Săn Bắt x35 & Truy Lùng x28 - Cửa Hàng Hạm Đội)", variable=self.daily_opts["mua_giay_phep"]).pack(anchor="w", padx=14, pady=6)
 
         row_gold = ttk.Frame(daily_card)
@@ -5535,6 +5819,68 @@ class AutoSeriaV2App:
         )
         note_bk.pack(anchor="w", padx=12, pady=(2, 6))
 
+        # TAB 4: 50 CLONE (CÀY CICI 1..6 LÊN CẤP 10 & NHẬP MÃ MỜI)
+        clone_cfg = ttk.LabelFrame(tab_clone, text=" Cấu hình Cày 50 Clone (Sự kiện Bạn Bè Đồng Hành) ")
+        clone_cfg.pack(fill="x", padx=10, pady=8)
+
+        cl_r1 = ttk.Frame(clone_cfg)
+        cl_r1.pack(fill="x", padx=8, pady=5)
+        ttk.Label(cl_r1, text="Mã mời của bạn:").pack(side="left", padx=(0, 6))
+        ttk.Entry(cl_r1, textvariable=self.clone_invite_code_var, width=22).pack(side="left", padx=(0, 14))
+        ttk.Label(cl_r1, text="Số lần đi ải thứ 2:").pack(side="left", padx=(0, 6))
+        ttk.Spinbox(cl_r1, from_=1, to=20, textvariable=self.clone_stage2_turns_var, width=5).pack(side="left")
+
+        cl_r2 = ttk.Frame(clone_cfg)
+        cl_r2.pack(fill="x", padx=8, pady=5)
+        ttk.Label(cl_r2, text="Tên nhân vật:").pack(side="left", padx=(0, 6))
+        ttk.Entry(cl_r2, textvariable=self.clone_base_name_var, width=14).pack(side="left", padx=(0, 10))
+        ttk.Label(cl_r2, text="Số bắt đầu:").pack(side="left", padx=(0, 4))
+        ttk.Spinbox(cl_r2, from_=1, to=999, textvariable=self.clone_name_idx_var, width=5).pack(side="left", padx=(0, 12))
+        ttk.Label(cl_r2, text="Ví dụ: tzu + 1 -> tzu1, tzu2...", foreground="#64748b").pack(side="left")
+
+        cl_r3 = ttk.Frame(clone_cfg)
+        cl_r3.pack(fill="x", padx=8, pady=5)
+        ttk.Label(cl_r3, text="Chạy từ Cici:").pack(side="left", padx=(0, 6))
+        ttk.Spinbox(cl_r3, from_=1, to=6, textvariable=self.clone_cici_start_var, width=4).pack(side="left", padx=(0, 8))
+        ttk.Label(cl_r3, text="đến Cici:").pack(side="left", padx=(0, 6))
+        ttk.Spinbox(cl_r3, from_=1, to=6, textvariable=self.clone_cici_end_var, width=4).pack(side="left")
+
+        clone_act = ttk.LabelFrame(tab_clone, text=" Điều khiển chạy 50 Clone ")
+        clone_act.pack(fill="x", padx=10, pady=6)
+
+        cl_b1 = ttk.Frame(clone_act)
+        cl_b1.pack(fill="x", padx=8, pady=6)
+        tk.Button(
+            cl_b1,
+            text="🚀 CHẠY 50 CLONE (Cici 1 → 6)",
+            font=("Segoe UI", 9, "bold"),
+            bg="#16a34a",
+            fg="white",
+            padx=10,
+            pady=5,
+            command=self.start_50_clone_full,
+        ).pack(side="left", padx=4, fill="x", expand=True)
+        tk.Button(
+            cl_b1,
+            text="▶ Tiếp tục từ Đặt Tên → Xong",
+            font=("Segoe UI", 9, "bold"),
+            bg="#2563eb",
+            fg="white",
+            padx=10,
+            pady=5,
+            command=self.start_50_clone_from_naming,
+        ).pack(side="left", padx=4, fill="x", expand=True)
+
+        tk.Label(
+            tab_clone,
+            text="• Chọn từ Cici 1 → 6: tự chọn server Việt Nam → skip intro → Thầy Rối Quỷ → Đặt tên (<tên><số>) →\n"
+                 "  Mặc Áo Khởi Đầu → Ngoại Ô & spam ải 2 lên cấp 10 → Nhập Mã Mời → Đổi tài khoản sang Cici kế tiếp.\n"
+                 "• Số thứ tự tên nhân vật sẽ tự động tăng sau mỗi clone hoàn thành (F5: Pause | F12: Dừng).",
+            justify="left",
+            fg="#475569",
+            font=("Segoe UI", 8, "italic"),
+        ).pack(anchor="w", padx=12, pady=6)
+
         # LOG FRAME
         log_frame = ttk.LabelFrame(self.root, text=" Nhật Ký Hoạt Động ")
         log_frame.pack(fill="both", expand=True, padx=6, pady=4)
@@ -5654,14 +6000,15 @@ class AutoSeriaV2App:
         log_box.pack(fill="both", expand=True, padx=6, pady=(6, 4))
 
         history = (
-            "★ Bản v1.3.8 (Mới nhất)\n"
-            "• Cày Clone Vàng + LDPlayer: Chạy 30.0s đầu -> vừa chạy [W + Shift + V] vừa xả combo 1,2,3,4,5,E mỗi 5.0s; tắt bảng thưởng -> đi tới Cột Thủy Tinh bấm [Khiêu chiến lại] (E -> Xác nhận).\n"
-            "• Bấm bằng nhận diện hình ảnh cho tab [Thánh Đường Băng] & thẻ [Đại Tế Ác Hóa], chống lệch tọa độ; chỉnh tâm nút KHIÊU CHIẾN (1255, 721) & nâng ngưỡng bảng thưởng (0.70).\n\n"
+            "★ Bản v1.3.9 (Mới nhất)\n"
+            "• Thêm tab [50 Clone]: tự động chạy 6 Cici, đặt tên kèm số thứ tự, đi ải & nhập mã mời.\n"
+            "• Mục [10. Gửi Bán Vàng]: thêm chọn số lượng vàng gửi bán (50K -> 10M Vàng).\n"
+            "• Ải [Chinh Phạt]: cập nhật lộ trình W 2.0s -> nhấp D nhẹ 0.22s -> W 4.0s vào vòng sáng lệch phải.\n\n"
+            "★ Bản v1.3.8\n"
+            "• Cày Clone Vàng + LDPlayer: Chạy 30.0s đầu -> vừa chạy [W + Shift + V] vừa xả combo 1..5,E mỗi 5.0s; khiêu chiến lại qua Cột Thủy Tinh.\n"
+            "• Bấm bằng nhận diện hình ảnh cho tab [Thánh Đường Băng] & thẻ [Đại Tế Ác Hóa].\n\n"
             "★ Bản v1.3.7\n"
-            "• Cày Clone Vàng (mục 12 & 13): Tăng thời gian chạy 1 mạch tới Boss lên 40.0s (W + Shift + Space + V).\n\n"
-            "★ Bản v1.3.6\n"
-            "• Cõi Hư Không: Sửa triệt để lỗi không chạy lại lượt khi bị văng gặp [Sổ Tay Trưởng Thành] ở Bước 16.\n"
-            "• Tối ưu lộ trình Cõi (Chặng 4b & Bước 5): W+D 4.0s (spam V) -> W 3.5s (spam Space), bỏ A/D thừa & giảm chờ còn 5.0s.\n"
+            "• Cày Clone Vàng (mục 12 & 13): Tăng thời gian chạy 1 mạch tới Boss lên 40.0s (W + Shift + Space + V).\n"
         )
 
         log_box.insert("1.0", history)
@@ -5713,8 +6060,15 @@ class AutoSeriaV2App:
             "cam_sign": getattr(self.engine, "cam_sign", 1),
             "cam_use_rel": getattr(self.engine, "cam_use_rel", False),
             "cay_clone_vang_times": self._safe_int(self.cay_clone_vang_times_var, 1),
+            "gui_ban_vang_amount": self.gui_ban_vang_amount_var.get(),
             "cay_clone_vang_ld_times": self._safe_int(self.cay_clone_vang_ld_times_var, 1),
             "cay_clone_vang_ld_count": self._safe_int(self.cay_clone_vang_ld_count_var, 1),
+            "clone_invite_code": self.clone_invite_code_var.get().strip(),
+            "clone_stage2_turns": self._safe_int(self.clone_stage2_turns_var, 5),
+            "clone_base_name": self.clone_base_name_var.get().strip() or "tzu",
+            "clone_name_idx": self._safe_int(self.clone_name_idx_var, 1),
+            "clone_cici_start": self._safe_int(self.clone_cici_start_var, 1),
+            "clone_cici_end": self._safe_int(self.clone_cici_end_var, 6),
             "slots": {},
             "box_key_slots": {},
             "daily_opts": {k: v.get() for k, v in self.daily_opts.items()},
@@ -5776,8 +6130,15 @@ class AutoSeriaV2App:
             self.engine.cam_sign = int(data.get("cam_sign", 1))
             self.engine.cam_use_rel = bool(data.get("cam_use_rel", False))
             self.cay_clone_vang_times_var.set(data.get("cay_clone_vang_times", 1))
+            self.gui_ban_vang_amount_var.set(data.get("gui_ban_vang_amount", "50K Vàng"))
             self.cay_clone_vang_ld_times_var.set(data.get("cay_clone_vang_ld_times", 1))
             self.cay_clone_vang_ld_count_var.set(data.get("cay_clone_vang_ld_count", 1))
+            self.clone_invite_code_var.set(data.get("clone_invite_code", ""))
+            self.clone_stage2_turns_var.set(data.get("clone_stage2_turns", 5))
+            self.clone_base_name_var.set(data.get("clone_base_name", "tzu"))
+            self.clone_name_idx_var.set(data.get("clone_name_idx", 1))
+            self.clone_cici_start_var.set(data.get("clone_cici_start", 1))
+            self.clone_cici_end_var.set(data.get("clone_cici_end", 6))
             slots = data.get("slots", {})
             for s_str, cfg in slots.items():
                 try:
@@ -6079,7 +6440,49 @@ class AutoSeriaV2App:
         self._run_in_worker(_run_gold, "Cày Clone Vàng (Đại Tế Ác Hóa)")
 
     def run_test_50_clone(self):
-        self._run_in_worker(self.engine.run_test_50_clone_once, "Test 50 Clone (Ngoại Ô -> Boss)")
+        s2 = max(1, self._safe_int(self.clone_stage2_turns_var, 5))
+        self._run_in_worker(lambda: self.engine.run_test_50_clone_once(stage2_turns=s2), "Test 50 Clone (Ngoại Ô -> Boss)")
+
+    def _on_clone_idx_advance(self, next_idx):
+        def _upd():
+            self.clone_name_idx_var.set(next_idx)
+            self.save_config()
+        self.root.after(0, _upd)
+
+    def start_50_clone_full(self):
+        code = self.clone_invite_code_var.get().strip()
+        s2 = max(1, self._safe_int(self.clone_stage2_turns_var, 5))
+        base = self.clone_base_name_var.get().strip() or "tzu"
+        idx = max(1, self._safe_int(self.clone_name_idx_var, 1))
+        c1 = max(1, min(6, self._safe_int(self.clone_cici_start_var, 1)))
+        c2 = max(c1, min(6, self._safe_int(self.clone_cici_end_var, 6)))
+        self._run_in_worker(
+            lambda: self.engine.run_50_clone_session(
+                invite_code=code,
+                stage2_turns=s2,
+                base_name=base,
+                start_idx=idx,
+                cici_start=c1,
+                cici_end=c2,
+                on_clone_done=self._on_clone_idx_advance,
+            ),
+            f"50 Clone (Cici {c1}->{c2})"
+        )
+
+    def start_50_clone_from_naming(self):
+        code = self.clone_invite_code_var.get().strip()
+        s2 = max(1, self._safe_int(self.clone_stage2_turns_var, 5))
+        base = self.clone_base_name_var.get().strip() or "tzu"
+        idx = max(1, self._safe_int(self.clone_name_idx_var, 1))
+        char_name = f"{base}{idx}"
+
+        def _do():
+            ok = self.engine.run_50_clone_from_naming(char_name=char_name, invite_code=code, stage2_turns=s2)
+            if ok:
+                self._on_clone_idx_advance(idx + 1)
+            return ok
+
+        self._run_in_worker(_do, f"50 Clone từ Đặt Tên ({char_name})")
 
     def run_test_relogin(self):
         self._run_in_worker(self.engine.exit_dungeon_to_lobby, "Thoát Ải Về Sảnh (Giữ Đúng NV Hiện Tại)")
@@ -6194,7 +6597,7 @@ class AutoSeriaV2App:
                 s_num = self._safe_int(self.test_slot_var, 1)
                 self._execute_character_box_key(s_num, f"Slot {s_num}")
             if self.daily_opts.get("gui_ban_vang", None) and self.daily_opts["gui_ban_vang"].get():
-                self.engine.run_daily_gui_ban_vang(sell_times=8)
+                self.engine.run_daily_gui_ban_vang(sell_times=8, gold_amount=self.gui_ban_vang_amount_var.get())
             if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get():
                 self.engine.run_daily_mua_giay_phep(cp_qty=35, nt_qty=28)
             if self.daily_opts.get("cay_clone_vang", None) and self.daily_opts["cay_clone_vang"].get():
@@ -6320,8 +6723,9 @@ class AutoSeriaV2App:
                     self._execute_character_box_key(s_num, slot_label)
             if self.daily_opts.get("gui_ban_vang", None) and self.daily_opts["gui_ban_vang"].get():
                 if self.engine.is_running:
-                    self.append_log(f"-> {slot_label}: [Daily] Gửi Bán Vàng (Rút Kho -> Bán x8)...")
-                    self.engine.run_daily_gui_ban_vang(sell_times=8)
+                    g_amt = self.gui_ban_vang_amount_var.get()
+                    self.append_log(f"-> {slot_label}: [Daily] Gửi Bán Vàng ({g_amt} x8)...")
+                    self.engine.run_daily_gui_ban_vang(sell_times=8, gold_amount=g_amt)
             if self.daily_opts.get("mua_giay_phep", None) and self.daily_opts["mua_giay_phep"].get():
                 s_key = slot_num if slot_num is not None else 1
                 if bought_permit_slots is not None and s_key in bought_permit_slots:
